@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RAZ — إدارة الصيدلية</title>
+<meta name="theme-color" content="#0F2E27">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="raz.css">
+</head>
+<body>
+<div id="app"><div class="boot">جارٍ التحميل…</div></div>
+<div id="modal"></div>
+<div id="toast" aria-live="polite"></div>
+<div id="printarea"></div>
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="vendor/jsbarcode.min.js"></script>
+<script src="vendor/zxing.min.js" defer></script>
+<script src="js/core.js"></script>
+<script src="js/views/sell.js"></script>
+<script src="js/views/catalog.js"></script>
+<script src="js/views/docs.js"></script>
+<script src="js/views/money.js"></script>
+<script src="js/views/admin.js"></script>
+<script>RAZ.start();</script>
+</body>
+</html>
