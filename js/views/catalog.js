@@ -166,7 +166,10 @@
     const box = $('#impBox');
     await R.busy(btn, async () => {
       for (let i = 0; i < rows.length; i += 400) {
-        const part = rows.slice(i, i + 400).map(r => ({ source: 'guide', needs_review: false, ...r, kimadia_price: r.kimadia_price ?? null }));
+        // every row must carry every column: in a multi-row insert a missing key becomes NULL, not the column default
+        const T = ['generic_name', 'strength', 'dosage_form', 'trade_name', 'company', 'country', 'section', 'grp', 'pack', 'currency', 'national_code', 'nml_number', 'source_text', 'notes'];
+        const part = rows.slice(i, i + 400).map(r => ({ ...Object.fromEntries(T.map(k => [k, String(r[k] ?? '')])),
+          source: r.source || 'guide', needs_review: !!r.needs_review, kimadia_price: r.kimadia_price === '' || r.kimadia_price == null ? null : +r.kimadia_price }));
         await R.q(sb.from('drug_reference').insert(part));
         box.textContent = `جارٍ الاستيراد… ${Math.min(i + 400, rows.length)} / ${rows.length}`;
       }
