@@ -1,7 +1,7 @@
 /* RAZ web — products (units, barcodes, batches, movements) and the drug guide */
 (() => {
   const R = window.RAZ, { sb, esc, $, $$ } = R;
-  const like = q => `%${q.trim().replace(/[%_,()]/g, ' ')}%`;
+  const like = q => `%${q.trim().replace(/[%_,()]/g, ' ').replace(/[iy]/gi, '_')}%`;  // i/y: Amoxicillin = Amoxycillin
   const FORMS = ['أقراص', 'كبسول', 'شراب', 'معلق', 'حقن', 'قطرة', 'مرهم', 'كريم', 'جل', 'تحاميل', 'بخاخ', 'مسحوق أو أكياس', 'محلول', 'لصقة', 'أخرى'];
   const CATS = ['أدوية', 'مستلزمات طبية', 'تجميل وعناية', 'حليب وأغذية أطفال', 'مكملات وفيتامينات', 'أخرى'];
 
@@ -67,6 +67,7 @@
           <label>باركود العلبة (اختياري)<input name="barcode" dir="ltr" id="nbc" value="${esc(fromRef?._barcode || '')}"></label><button class="btn" type="button" data-cam="#nbc" data-fill-only>📷 مسح</button></fieldset>` : ''}
         <div class="actions full"><button class="btn p">حفظ</button></div></form>
       <datalist id="forms">${FORMS.map(f => `<option>${f}</option>`).join('')}</datalist><datalist id="bunits"><option>حبة</option><option>كبسولة</option><option>قنينة</option><option>أمبول</option><option>أنبوب</option><option>قطعة</option><option>كيس</option><option>علبة</option></datalist>`;
+    const bu = $('#prf').base_unit; if ($('#prf').u1) bu.oninput = () => { $('#prf').u1.value = bu.value; };
     $('#prf').onsubmit = e => {
       e.preventDefault(); const f = e.target;
       const row = { trade_name: f.trade_name.value.trim(), strength: f.strength.value.trim(), generic_name: f.generic_name.value.trim(), dosage_form: f.dosage_form.value.trim(),
