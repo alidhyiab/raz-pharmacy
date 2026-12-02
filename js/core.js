@@ -202,7 +202,7 @@
   ];
   const allowed = cap => !cap || (Array.isArray(cap) ? cap.some(R.can) : R.can(cap));
   R.go = h => { location.hash = '#/' + h; };
-  R.route = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/');
+  R.route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || 'home').split('/').filter(Boolean);
   R.alertCount = 0;
 
   const layout = () => {
