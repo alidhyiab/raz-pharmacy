@@ -176,11 +176,11 @@
       <div class="card cartcard">
         <div class="tot"><h2>الفاتورة الحالية</h2><span class="small" id="cartN"></span></div>
         <div class="cart" id="cartBox"></div>
-        <label>الزبون <span class="kbd">F6</span><div class="actions" style="flex-wrap:nowrap"><input id="custIn" placeholder="اختياري — الاسم أو الهاتف" style="flex:1" value="${esc(cart.customer?.name || '')}"><button class="iconbtn" id="custNew" type="button" aria-label="زبون جديد" title="زبون جديد" style="height:42px;width:42px">${R.icon('user-plus', 's')}</button></div></label>
+        <label><span>الزبون <span class="kbd">F6</span></span><div class="actions" style="flex-wrap:nowrap"><input id="custIn" placeholder="اختياري — الاسم أو الهاتف" style="flex:1" value="${esc(cart.customer?.name || '')}"><button class="iconbtn" id="custNew" type="button" aria-label="زبون جديد" title="زبون جديد" style="height:42px;width:42px">${R.icon('user-plus', 's')}</button></div></label>
         <div class="results" id="custRes"></div>
         <div class="seg" role="group" aria-label="طريقة الدفع">${['cash', 'credit', 'wallet'].filter(m => m !== 'credit' || R.can('sell_credit')).map(m => `<button class="btn ${cart.method === m ? 'on' : ''}" data-method="${m}" type="button">${R.METHOD[m]}</button>`).join('')}</div>
         ${cart.method === 'credit' ? `<label>المدفوع الآن (اختياري)<input id="paidNow" type="number" min="0" step="250" value="0"></label>` : ''}
-        <label>خصم على الفاتورة (د.ع) <span class="kbd">F4</span><input id="discIn" type="number" min="0" step="250" value="${cart.discount || 0}"></label>
+        <label><span>خصم على الفاتورة (د.ع) <span class="kbd">F4</span></span><input id="discIn" type="number" min="0" step="250" value="${cart.discount || 0}"></label>
         <div class="stack" style="gap:6px;border-top:1px dashed var(--line);padding-top:10px">
           <div class="tot small"><span>المجموع</span><span class="num" id="sumG">0</span></div>
           <div class="tot small"><span>التقريب</span><span class="num" id="sumR">—</span></div>
