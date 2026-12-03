@@ -65,7 +65,8 @@ h2{margin:0;font-size:16.5px;font-weight:700}
 .topbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;padding:12px clamp(16px,3vw,28px);background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 .search{flex:0 1 420px;display:flex;align-items:center;gap:8px;height:42px;padding:0 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--mute);cursor:text;transition:border-color .15s}
 .search:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
-.search span{flex:1;font-size:14px;text-align:start}
+.search>span:not(.kbd){flex:1;font-size:14px;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search .kbd{flex:none}
 .themesw{display:flex;padding:3px;border-radius:11px;background:var(--soft);gap:2px;margin-inline-start:auto}
 .themesw button{width:36px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--mute);display:grid;place-items:center}
 .themesw button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
