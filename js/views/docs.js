@@ -7,7 +7,7 @@
   /* product picker shared by all documents: by name or by any barcode */
   R.pickProduct = () => new Promise(res => {
     const sh = R.modal(`<div class="tot"><h2>اختر الصنف</h2><button class="btn" data-close-btn>إغلاق</button></div>
-      <form class="actions" id="ppF"><input class="scan" id="ppIn" placeholder="اسم الصنف أو امسح الباركود" autofocus style="flex:1" autocomplete="off"><button class="btn" type="button" data-cam="#ppIn">📷</button></form>
+      <form class="actions" id="ppF"><input class="scan" id="ppIn" placeholder="اسم الصنف أو امسح الباركود" autofocus style="flex:1" autocomplete="off"><button class="btn" type="button" data-cam="#ppIn">${R.icon('camera','s')}</button></form>
       <div class="results" id="ppRes"></div>`);
     const inp = sh.querySelector('#ppIn'), box = sh.querySelector('#ppRes'); let t; let list = [];
     const sel = 'id,trade_name,strength,base_unit,product_units(id,name,factor,price,is_default)';

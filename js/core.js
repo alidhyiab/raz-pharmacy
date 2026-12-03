@@ -28,7 +28,7 @@
 
   /* ---------- feedback ---------- */
   R.toast = (text, type = 'ok', ms = 3800) => {
-    const d = document.createElement('div'); d.className = 'msg ' + type; d.textContent = text;
+    const d = document.createElement('div'); d.className = 'msg ' + type; d.innerHTML = R.icon({ ok: 'circle-check', err: 'circle-x', warn: 'triangle-alert' }[type] || 'info') + '<span></span>'; d.lastChild.textContent = text;
     $('#toast').appendChild(d); setTimeout(() => d.remove(), ms);
   };
   R.err = e => {
@@ -190,54 +190,140 @@
     setTimeout(() => { window.print(); document.body.classList.remove('printing'); }, 120);
   };
 
+  /* ---------- icons & theme ---------- */
+  R.icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(window.RAZ_ICONS || {})[n] || ''}</svg>`;
+  const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* */ } } };
+  R.theme = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  R.setTheme = t => {
+    document.documentElement.dataset.theme = t; store.set('raz-theme', t);
+    $$('.themesw button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
+    const m = $('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#0A1311' : '#F3F6F5';
+  };
+  if (store.get('raz-theme')) document.documentElement.dataset.theme = store.get('raz-theme');
+
   /* ---------- navigation ---------- */
   const NAV = [
-    ['home', 'الرئيسية', null], ['pos', 'نقطة البيع', 'sell'], ['sales', 'المبيعات', 'sell'],
-    ['products', 'الأصناف', null], ['guide', 'الدليل الدوائي', null], ['purchases', 'المشتريات', 'purchase'],
-    ['customers', 'الزبائن', null], ['suppliers', 'الموردون', 'manage_suppliers'],
-    ['stock', 'المخزون', 'stock_ops'], ['alerts', 'التنبيهات', null], ['shift', 'الوردية والمصاريف', 'shift'],
-    ['treasury', 'الخزينة', 'treasury'], ['reports', 'التقارير', ['reports_stock', 'reports_finance']],
-    ['labels', 'الملصقات', 'labels'], ['settings', 'الإعدادات', 'settings'], ['users', 'المستخدمون', 'users'],
-    ['account', 'حسابي', null],
+    ['home', 'الرئيسية', null, 'house', 'عام'], ['pos', 'نقطة البيع', 'sell', 'scan-barcode', 'عام'], ['sales', 'المبيعات', 'sell', 'receipt', 'عام'],
+    ['alerts', 'التنبيهات', null, 'bell', 'عام'],
+    ['products', 'الأصناف', null, 'package', 'المخزون'], ['guide', 'الدليل الدوائي', null, 'book-open', 'المخزون'],
+    ['purchases', 'المشتريات', 'purchase', 'shopping-cart', 'المخزون'], ['stock', 'المخازن والجرد', 'stock_ops', 'warehouse', 'المخزون'],
+    ['labels', 'الملصقات', 'labels', 'tag', 'المخزون'],
+    ['customers', 'الزبائن', null, 'users', 'الحسابات'], ['suppliers', 'الموردون', 'manage_suppliers', 'truck', 'الحسابات'],
+    ['shift', 'الوردية والمصاريف', 'shift', 'clock', 'الحسابات'], ['treasury', 'الخزينة', 'treasury', 'wallet', 'الحسابات'],
+    ['reports', 'التقارير', ['reports_stock', 'reports_finance'], 'chart-column', 'الحسابات'],
+    ['settings', 'الإعدادات', 'settings', 'settings', 'النظام'], ['users', 'المستخدمون', 'users', 'user-cog', 'النظام'],
+    ['account', 'حسابي', null, 'circle-user', 'النظام'],
   ];
   const allowed = cap => !cap || (Array.isArray(cap) ? cap.some(R.can) : R.can(cap));
   R.go = h => { location.hash = '#/' + h; };
   R.route = () => (location.hash.replace(/^#\/?/, '').split('?')[0] || 'home').split('/').filter(Boolean);
   R.alertCount = 0;
+  R.online = navigator.onLine;
+
+  const netChip = () => R.online
+    ? `<span class="netchip" title="البيانات محفوظة في السحابة"><span class="dot"></span>متصل</span>`
+    : `<span class="netchip off" title="لا اتصال بالإنترنت"><span class="dot"></span>غير متصل</span>`;
+  const updateNet = () => { R.online = navigator.onLine; const c = $('#netChip'); if (c) c.innerHTML = netChip(); const s = $('#syncBox'); if (s) s.innerHTML = syncBox(); };
+  const syncBox = () => R.online
+    ? `<b><span class="dot"></span>متصل بالسحابة</b><span>كل العمليات محفوظة على Supabase</span>`
+    : `<b><span class="dot off"></span>لا يوجد إنترنت</b><span>النسخة السحابية تحتاج اتصالاً. نسخة الحاسوب ستعمل بدونه.</span>`;
+  window.addEventListener('online', () => { updateNet(); R.toast('عاد الاتصال بالإنترنت'); });
+  window.addEventListener('offline', () => { updateNet(); R.toast('انقطع الإنترنت', 'warn'); });
 
   const layout = () => {
     const links = NAV.filter(n => allowed(n[2]));
+    let grp = '';
+    const side = links.map(n => {
+      const g = n[4] !== grp ? `<div class="navgrp">${n[4]}</div>` : ''; grp = n[4];
+      return `${g}<a class="nav" href="#/${n[0]}" data-nav="${n[0]}">${R.icon(n[3])}<span class="t">${n[1]}</span>${n[0] === 'alerts' ? '<span class="pill" id="alertPill" hidden></span>' : ''}</a>`;
+    }).join('');
+    const nm = R.me.display_name || R.me.username;
     $('#app').innerHTML = `<div class="app">
       <aside class="side">
-        <div class="brand"><img src="icon.svg" width="38" height="38" alt=""><div><b>RAZ</b><small>${R.esc(R.st?.name || 'إدارة الصيدلية')}</small></div></div>
-        <div class="who">مرحباً <b>${R.esc(R.me.display_name || R.me.username)}</b> · ${R.ROLE[R.me.role] || ''}</div>
-        ${links.map(n => `<a class="nav" href="#/${n[0]}" data-nav="${n[0]}">${n[1]}${n[0] === 'alerts' ? '<span class="pill" id="alertPill" hidden></span>' : ''}</a>`).join('')}
-        <div class="sidefoot"><span>النسخة السحابية — البيانات على Supabase</span><button id="logout">تسجيل الخروج</button></div>
+        <div class="brand"><span class="logo">${R.icon('pill', 'l')}</span><div><b>RAZ</b><small>${R.esc(R.st?.name || 'إدارة الصيدلية')}</small></div></div>
+        ${side}
+        <div class="sidefoot"><div class="syncbox" id="syncBox">${syncBox()}</div>
+          <div class="me"><span class="avatar">${R.esc(nm.replace(/^د\.\s*/, '').trim().charAt(0))}</span><div><b>${R.esc(nm)}</b><small>${R.ROLE[R.me.role] || ''}</small></div>
+            <button class="iconbtn" id="logout" title="تسجيل الخروج" aria-label="تسجيل الخروج">${R.icon('log-out', 's')}</button></div></div>
       </aside>
-      <main id="view"></main></div>
-      <nav class="bottom">${['home', 'pos', 'products', 'alerts', 'more'].filter(x => x === 'more' || allowed((NAV.find(n => n[0] === x) || [])[2]))
-        .map(x => x === 'more' ? '<a href="#/menu" data-nav="menu">القائمة</a>' : `<a href="#/${x}" data-nav="${x}">${NAV.find(n => n[0] === x)[1]}</a>`).join('')}</nav>`;
+      <div class="content">
+        <header class="topbar">
+          <button class="search" id="cmdBtn" aria-label="بحث شامل">${R.icon('search', 's')}<span>ابحث عن صنف، زبون، فاتورة أو صفحة…</span><span class="kbd">Ctrl K</span></button>
+          <div class="themesw" role="group" aria-label="الثيم">
+            <button data-theme="light" title="الثيم الطبي الفاتح" aria-label="الثيم الفاتح">${R.icon('sun', 's')}</button>
+            <button data-theme="dark" title="الثيم الداكن" aria-label="الثيم الداكن">${R.icon('moon', 's')}</button></div>
+          <span id="netChip">${netChip()}</span>
+          ${allowed('sell') ? `<a class="btn p" href="#/pos">${R.icon('plus', 's')}بيع جديد</a>` : ''}
+        </header>
+        <main id="view"></main>
+      </div></div>
+      <nav class="bottom">${[['home', 'house', 'الرئيسية'], ['pos', 'scan-barcode', 'بيع'], ['products', 'package', 'الأصناف'], ['alerts', 'bell', 'التنبيهات'], ['menu', 'menu', 'المزيد']]
+        .filter(x => x[0] === 'menu' || allowed((NAV.find(n => n[0] === x[0]) || [])[2]))
+        .map(x => `<a href="#/${x[0]}" data-nav="${x[0]}">${R.icon(x[1])}${x[2]}</a>`).join('')}</nav>`;
     $('#logout').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+    $$('.themesw button').forEach(b => { b.onclick = () => R.setTheme(b.dataset.theme); });
+    R.setTheme(R.theme());
+    $('#cmdBtn').onclick = () => R.cmdk();
   };
   R.views.menu = async v => {
-    v.innerHTML = `<div class="top"><h1>القائمة</h1></div><div class="list">${NAV.filter(n => allowed(n[2])).map(n => `<a class="res" href="#/${n[0]}"><b>${n[1]}</b><span>‹</span></a>`).join('')}
-      <button class="res" id="lo2"><b>تسجيل الخروج</b></button></div>`;
+    v.innerHTML = `<div class="top"><h1>القائمة</h1></div><div class="list">${NAV.filter(n => allowed(n[2])).map(n => `<a class="res" href="#/${n[0]}"><span class="actions">${R.icon(n[3])}<b>${n[1]}</b></span>${R.icon('chevron-left', 's')}</a>`).join('')}
+      <button class="res" id="lo2"><span class="actions">${R.icon('log-out')}<b>تسجيل الخروج</b></span></button></div>`;
     $('#lo2').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   };
 
+  /* ---------- command palette (Ctrl+K) ---------- */
+  R.cmdk = () => {
+    const pages = NAV.filter(n => allowed(n[2]));
+    const sh = R.modal(`<div class="q">${R.icon('search')}<input id="cq" placeholder="اكتب اسم صنف أو زبون أو رقم فاتورة أو صفحة…" autocomplete="off"><span class="kbd">Esc</span></div><div class="r" id="cr"></div>`);
+    sh.classList.add('cmdk');
+    const q = sh.querySelector('#cq'), r = sh.querySelector('#cr'); let items = [], sel = 0, t;
+    const draw = () => {
+      let g = '';
+      r.innerHTML = items.map((it, i) => { const h = it.g !== g ? `<div class="grp">${it.g}</div>` : ''; g = it.g;
+        return `${h}<a class="it ${i === sel ? 'sel' : ''}" href="${it.href}" data-i="${i}">${R.icon(it.ic)}<span>${R.esc(it.t)}</span><small>${R.esc(it.s || '')}</small></a>`; }).join('') || '<div class="empty">لا نتائج</div>';
+    };
+    const run = async () => {
+      const s = q.value.trim(); const low = s.toLowerCase();
+      items = pages.filter(n => !s || n[1].includes(s)).slice(0, s ? 6 : 8).map(n => ({ g: 'الصفحات', t: n[1], ic: n[3], href: '#/' + n[0] }));
+      sel = 0; draw();
+      if (s.length < 2) return;
+      const like = `%${s.replace(/[%_,()]/g, ' ').replace(/[iy]/gi, '_')}%`;
+      const [ps, cs, ss] = await Promise.all([
+        sb.from('products').select('id,trade_name,strength,generic_name').or(`trade_name.ilike.${like},generic_name.ilike.${like}`).limit(6),
+        sb.from('customers').select('id,name,phone').or(`name.ilike.${like},phone.ilike.${like}`).limit(4),
+        /\d/.test(s) ? sb.from('sales').select('id,number,total').ilike('number', `%${s}%`).limit(4) : Promise.resolve({ data: [] }),
+      ]);
+      if (q.value.trim() !== s) return;
+      items = items.concat((ps.data || []).map(p => ({ g: 'الأصناف', t: R.pname(p), s: p.generic_name, ic: 'package', href: '#/products/' + p.id })),
+        (cs.data || []).map(c => ({ g: 'الزبائن', t: c.name, s: c.phone, ic: 'users', href: '#/customers/' + c.id })),
+        (ss.data || []).map(x => ({ g: 'الفواتير', t: x.number, s: R.money(x.total), ic: 'receipt', href: '#/sales/' + x.id })));
+      draw();
+    };
+    q.oninput = () => { clearTimeout(t); t = setTimeout(() => run().catch(() => {}), 180); };
+    q.onkeydown = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, items.length - 1); draw(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); draw(); }
+      if (e.key === 'Enter' && items[sel]) { e.preventDefault(); R.modal(''); location.hash = items[sel].href; }
+    };
+    r.onclick = () => R.modal('');
+    run();
+  };
+
   let token = 0;
+  const skeleton = '<div class="skel"><i style="width:30%;height:28px"></i><div class="grid4"><i class="h"></i><i class="h"></i><i class="h"></i><i class="h"></i></div><i class="h" style="height:260px"></i></div>';
   R.render = async () => {
     if (!R.me) return;
     const [name, ...args] = R.route();
     const item = NAV.find(n => n[0] === name);
     $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === name));
     const v = $('#view'); const my = ++token; R.stopCamera(); R.modal('');
-    if (item && !allowed(item[2])) { v.innerHTML = '<div class="msg err">ليست لديك صلاحية لهذه الصفحة</div>'; return; }
+    if (item && !allowed(item[2])) { v.innerHTML = `<div class="empty">${R.icon('lock')}ليست لديك صلاحية لهذه الصفحة</div>`; return; }
     const fn = R.views[name];
-    if (!fn) { v.innerHTML = '<div class="empty">الصفحة غير موجودة</div>'; return; }
-    v.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
+    if (!fn) { v.innerHTML = `<div class="empty">${R.icon('circle-x')}الصفحة غير موجودة</div>`; return; }
+    v.innerHTML = skeleton;
+    v.style.animation = 'none'; void v.offsetWidth; v.style.animation = '';
     try { await fn(v, args, () => my === token); window.scrollTo(0, 0); }
-    catch (e) { if (my === token) { v.innerHTML = '<div class="msg err">تعذّر عرض الصفحة</div>'; R.err(e); } }
+    catch (e) { if (my === token) { v.innerHTML = `<div class="empty">${R.icon('triangle-alert')}تعذّر عرض الصفحة</div>`; R.err(e); } }
   };
   R.refresh = () => R.render();
   R.updatePill = async () => {
@@ -253,16 +339,22 @@
   const loginScreen = async () => {
     let first = false;
     try { first = !(await R.rpc('has_owner')); } catch (e) { /* offline: show login */ }
-    $('#app').innerHTML = `<div class="login"><div class="card">
-      <div class="brand" style="padding:0"><img src="icon.svg" width="44" height="44" alt=""><div><b style="color:var(--ink)">RAZ</b><small style="color:var(--mute)">إدارة الصيدلية — النسخة السحابية</small></div></div>
-      ${first ? `<div class="msg ok">أول استعمال: أنشئ حساب المالك (المدير). بعده تضيف الموظفين من صفحة المستخدمين.</div>` : ''}
+    $('#app').innerHTML = `<div class="login">
+      <section class="hero"><div class="brand" style="padding:0"><span class="logo">${R.icon('pill', 'l')}</span><div><b style="color:#fff">RAZ</b><small style="color:#A9C4BB">إدارة الصيدلية</small></div></div>
+        <div><h2>صيدليتك كلها في مكان واحد — من الرف إلى الربح.</h2><p>بيع بالباركود، صلاحيات ووجبات، مشتريات وموردون، تنبيهات ذكية وتقارير دقيقة، من الحاسوب أو الهاتف.</p></div>
+        <div class="feats"><div>${R.icon('scan-barcode')}بيع سريع بالباركود والرمز المربع</div><div>${R.icon('shield-check')}صلاحيات لكل موظف وسجل لكل عملية</div><div>${R.icon('cloud-check')}بياناتك محفوظة في السحابة</div></div></section>
+      <section class="side2"><div class="card">
+      <div><h1 style="font-size:24px">${first ? 'أهلاً بك في RAZ' : 'تسجيل الدخول'}</h1><div class="sub">${first ? 'أنشئ حساب المالك للبدء. بعده تضيف الموظفين من صفحة المستخدمين.' : 'ادخل باسم المستخدم وكلمة المرور'}</div></div>
       <form class="stack" id="lf">
         ${first ? `<label>اسمك الظاهر<input name="display_name" required placeholder="مثلاً: د. علي"></label>` : ''}
         <label>اسم المستخدم<input name="username" required autocomplete="username" dir="ltr" placeholder="${first ? 'owner' : ''}" pattern="[A-Za-z0-9._-]{3,30}" title="3 إلى 30 حرفاً إنجليزياً أو أرقاماً"></label>
         <label>كلمة المرور<input name="password" type="password" required autocomplete="${first ? 'new-password' : 'current-password'}" minlength="${first ? 8 : 1}" dir="ltr"></label>
         ${first ? `<label>أعد كلمة المرور<input name="password2" type="password" required minlength="8" dir="ltr"></label>` : ''}
-        <button class="btn p">${first ? 'إنشاء حساب المالك والدخول' : 'دخول'}</button>
-      </form></div></div>`;
+        <button class="btn p" style="min-height:48px">${first ? 'إنشاء حساب المالك والدخول' : 'دخول'}</button>
+      </form>
+      <div class="themesw" style="margin:0 auto"><button data-theme="light" aria-label="الثيم الفاتح">${R.icon('sun', 's')}</button><button data-theme="dark" aria-label="الثيم الداكن">${R.icon('moon', 's')}</button></div>
+      </div></section></div>`;
+    $$('.themesw button').forEach(b => { b.onclick = () => R.setTheme(b.dataset.theme); }); R.setTheme(R.theme());
     $('#lf').onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target)); const btn = e.target.querySelector('button');
@@ -300,8 +392,9 @@
   /* keyboard */
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('#modal').innerHTML) { R.modal(''); return; }
-    if (e.altKey && (e.key === 'n' || e.key === 'ن')) { e.preventDefault(); R.go('pos'); }
-    if (e.key === '/' && !e.target.matches('input,textarea,select')) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'ن' || e.code === 'KeyK') && R.me) { e.preventDefault(); R.cmdk(); return; }
+    if (e.altKey && (e.key === 'n' || e.key === 'ى' || e.code === 'KeyN')) { e.preventDefault(); R.go('pos'); }
+    if ((e.key === 'F2' || e.key === '/') && !e.target.matches('input,textarea,select')) {
       const s = $('input.scan,input[type=search]'); if (s) { e.preventDefault(); s.focus(); }
     }
   });

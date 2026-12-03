@@ -24,7 +24,7 @@
     v.innerHTML = `<div class="top"><div><h1>الأصناف</h1><div class="sub">${rows.length} صنف${rows.length === 300 ? ' (أول 300 — ضيّق البحث)' : ''}</div></div>
       <div class="actions">${R.can('manage_products') ? '<a class="btn p" href="#/products/new">+ صنف جديد</a><a class="btn" href="#/guide">إضافة من الدليل</a>' : ''}</div></div>
       <form class="toolbar" id="pf"><label class="grow">بحث<input type="search" name="q" value="${esc(qs)}" placeholder="الاسم التجاري أو العلمي أو امسح باركود" id="pq"></label>
-        <button class="btn" type="button" data-cam="#pq">📷</button>
+        <button class="btn" type="button" data-cam="#pq">${R.icon('camera','s')}</button>
         <label>الفئة<select name="cat"><option value="">الكل</option>${CATS.map(c => `<option ${c === cat ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <label>عرض<select name="f"><option value="">الفعّالة</option><option value="out" ${flt === 'out' ? 'selected' : ''}>نافد</option><option value="low" ${flt === 'low' ? 'selected' : ''}>تحت الحد</option><option value="inactive" ${flt === 'inactive' ? 'selected' : ''}>موقوفة</option></select></label>
         <button class="btn">بحث</button></form>
@@ -64,7 +64,7 @@
           <div class="form"><label>وحدة 1<input name="u1" value="${esc(x.base_unit || 'حبة')}" readonly></label><label>سعرها<input name="p1" type="number" min="0" step="any" value="0"></label>
           <label>وحدة 2 (اختياري)<input name="u2" placeholder="شريط"></label><label>كم وحدة صغرى فيها<input name="f2" type="number" min="2"></label><label>سعرها<input name="p2" type="number" min="0" step="any"></label>
           <label>وحدة 3 (اختياري)<input name="u3" placeholder="علبة" value="${fromRef ? 'علبة' : ''}"></label><label>كم وحدة صغرى فيها<input name="f3" type="number" min="2"></label><label>سعرها<input name="p3" type="number" min="0" step="any" value="${fromRef?.kimadia_price || ''}"></label></div>
-          <label>باركود العلبة (اختياري)<input name="barcode" dir="ltr" id="nbc" value="${esc(fromRef?._barcode || '')}"></label><button class="btn" type="button" data-cam="#nbc" data-fill-only>📷 مسح</button></fieldset>` : ''}
+          <label>باركود العلبة (اختياري)<input name="barcode" dir="ltr" id="nbc" value="${esc(fromRef?._barcode || '')}"></label><button class="btn" type="button" data-cam="#nbc" data-fill-only>${R.icon('camera','s')}مسح</button></fieldset>` : ''}
         <div class="actions full"><button class="btn p">حفظ</button></div></form>
       <datalist id="forms">${FORMS.map(f => `<option>${f}</option>`).join('')}</datalist><datalist id="bunits"><option>حبة</option><option>كبسولة</option><option>قنينة</option><option>أمبول</option><option>أنبوب</option><option>قطعة</option><option>كيس</option><option>علبة</option></datalist>`;
     const bu = $('#prf').base_unit; if ($('#prf').u1) bu.oninput = () => { $('#prf').u1.value = bu.value; };
@@ -139,7 +139,7 @@
     };
     $('#addU') && ($('#addU').onclick = () => unitDlg(null));
     $('#addB') && ($('#addB').onclick = () => {
-      const sh = R.modal(`<h2>ربط باركود</h2><form class="stack" id="bf"><label>الباركود<input name="code" id="bcIn" required dir="ltr" autofocus></label><button class="btn" type="button" data-cam="#bcIn" data-fill-only>📷 مسح بالكاميرا</button>
+      const sh = R.modal(`<h2>ربط باركود</h2><form class="stack" id="bf"><label>الباركود<input name="code" id="bcIn" required dir="ltr" autofocus></label><button class="btn" type="button" data-cam="#bcIn" data-fill-only>${R.icon('camera','s')}مسح بالكاميرا</button>
         <label>الوحدة التي يمثلها<select name="unit">${units.map(u => `<option value="${u.id}" ${u.factor === Math.max(...units.map(x => x.factor)) ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
         <div class="actions"><button class="btn p">ربط</button><button class="btn" type="button" data-close-btn>إلغاء</button></div></form>`);
       sh.querySelector('#bf').onsubmit = e => {
@@ -195,7 +195,7 @@
       ${!count && M ? `<div class="card"><b>الدليل فارغ في القاعدة السحابية</b><p class="note">يحتوي الملف المرفق مع الموقع على 3,009 مادة من دليل وزارة الصحة وكيماديا. الاستيراد مرة واحدة ويأخذ أقل من دقيقة.</p>
         <div class="actions"><button class="btn p" id="impB">استيراد الدليل</button><span id="impBox" class="small"></span></div></div>` : ''}
       <form class="toolbar" id="gf"><label class="grow">بحث بالاسم العلمي أو التجاري أو الشركة<input type="search" name="q" value="${esc(qs)}" id="gq" autofocus></label>
-        <button class="btn" type="button" data-cam="#gq">📷 باركود</button><button class="btn">بحث</button></form>
+        <button class="btn" type="button" data-cam="#gq">${R.icon('camera','s')}باركود</button><button class="btn">بحث</button></form>
       ${qs || sec ? `<div class="tbl"><table><tr><th>المادة العلمية</th><th>التركيز</th><th>الشكل</th><th class="hide-s">التجاري / الشركة</th><th class="hide-s">القسم</th><th class="n">سعر كيماديا</th><th></th></tr>
         ${rows.map(r => `<tr><td class="ltr" style="text-align:start">${esc(r.generic_name)}</td><td class="ltr">${esc(r.strength)}</td><td>${esc(r.dosage_form)}</td>
           <td class="hide-s">${esc(r.trade_name)}${r.company ? ' <span class="small">' + esc(r.company) + '</span>' : ''}</td><td class="hide-s small">${esc(r.section)}</td>
