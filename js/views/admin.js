@@ -45,7 +45,7 @@
         ${cur !== 'income' && rows.length > 1 && sums.some(s => s !== null) ? `<tr style="font-weight:700">${sums.map((s, i) => `<td class="n">${i === 0 ? 'المجموع' : s === null ? '' : R.n(Math.round(s))}</td>`).join('')}</tr>` : ''}</table></div>`}`;
     $('#rf').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const r = fd.get('r'); fd.delete('r'); location.hash = `#/reports/${r}?` + new URLSearchParams([...fd].filter(x => x[1])); };
     $('#rf').r.onchange = e => { location.hash = '#/reports/' + e.target.value; };
-    $('#pickP') && ($('#pickP').onclick = async () => { const pr = await R.pickProduct(); location.hash = `#/reports/item?product=${pr.id}&d1=${d1}&d2=${d2}`; });
+    $('#pickP') && ($('#pickP').onclick = async () => { const pr = await R.pickProduct(); if (!pr) return; location.hash = `#/reports/item?product=${pr.id}&d1=${d1}&d2=${d2}`; });
     $('#csvB').onclick = () => {
       const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
       const csv = '﻿' + [keys.map(k => q(COLS[k] || k)).join(','), ...rows.map(r => keys.map(k => q(r[k])).join(','))].join('\r\n');
@@ -69,7 +69,7 @@
       ${R.labelQueue.map((x, i) => `<tr><td>${esc(x.name)}</td><td>${x.batch_id ? 'وجبة ' + esc(x.batch_no) : 'صنف'}</td><td class="n">${R.n(x.price)}</td><td class="n"><input type="number" min="1" max="500" value="${x.copies}" data-cp="${i}" style="width:80px"></td><td><button class="btn d" data-rm="${i}">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">أضف أصنافاً للطباعة</td></tr>'}</table></div>
       <div class="labels" id="lprev"></div>`;
     $('#addL').onclick = async () => {
-      const pr = await R.pickProduct();
+      const pr = await R.pickProduct(); if (!pr) return;
       const bs = await R.q(sb.from('v_batch_stock').select('batch_id,batch_no,expiry,qty').eq('product_id', pr.id).gt('qty', 0).order('expiry'));
       const a = await R.ask(R.pname(pr), `<label class="full">نوع الملصق<select name="b"><option value="">باركود الصنف (للرف والعلبة)</option>${bs.map(b => `<option value="${b.batch_id}">وجبة ${esc(b.batch_no)} — ينتهي ${R.d(b.expiry)} (${b.qty})</option>`).join('')}</select></label><label>عدد النسخ<input name="c" type="number" min="1" value="1"></label>`, 'إضافة');
       if (!a) return;

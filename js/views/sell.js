@@ -213,8 +213,11 @@
         const f = await R.findByCode(raw);
         if (f.product_id) { const [p] = await loadProducts([f.product_id]); addToCart(p, f.unit_id, f.batch_id); scanIn.value = ''; quick(); scanIn.focus(); return; }
         if (list.length === 1 && scanIn.value.trim().length > 1) { addToCart(list[0]); scanIn.value = ''; quick(); return; }
-        if (/^\d{8,14}$/.test(f.key) || f.kind !== 'other') R.toast('باركود غير معروف. اربطه بصنف من صفحة الأصناف أو الدليل', 'warn');
-        else await search(raw);
+        if (/^\d{8,14}$/.test(f.key) || f.kind !== 'other') {
+          scanIn.value = '';
+          const r = await R.resolveCode(raw);
+          if (r?.product_id) { const [p] = await loadProducts([r.product_id]); addToCart(p, r.unit_id); quick(); }
+        } else await search(raw);
       } catch (er) { R.err(er); }
     };
     grid.onclick = e => { const b = e.target.closest('[data-pid]'); if (!b) return; addToCart(list.find(p => p.id === b.dataset.pid)); scanIn.focus(); };

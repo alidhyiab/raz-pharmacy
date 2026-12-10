@@ -21,6 +21,11 @@
       e.preventDefault();
       const f = await R.findByCode(inp.value).catch(() => ({}));
       if (f.product_id) { const p = await R.q(sb.from('products').select(sel).eq('id', f.product_id).single()); p._scan = f; return done(p); }
+      if (/^\d{8,14}$/.test(f.key || '') || (f.kind && f.kind !== 'other')) {
+        const r = await R.resolveCode(inp.value);
+        if (r?.product_id) { const p = await R.q(sb.from('products').select(sel).eq('id', r.product_id).single()); p._scan = { ...f, ...r }; return done(p); }
+        return res(null);
+      }
       if (list.length === 1) return done(list[0]);
     };
     box.onclick = e => { const b = e.target.closest('[data-id]'); if (b) done(list.find(p => p.id === b.dataset.id)); };
@@ -102,7 +107,7 @@
     $('#pDisc').onchange = e => R.q(sb.from('purchases').update({ discount: +e.target.value || 0 }).eq('id', id)).catch(R.err);
     $('#pNotes').onchange = e => R.q(sb.from('purchases').update({ notes: e.target.value }).eq('id', id)).catch(R.err);
     $('#addI').onclick = async () => {
-      const pr = await R.pickProduct();
+      const pr = await R.pickProduct(); if (!pr) return;
       const big = pr.product_units[pr.product_units.length - 1];
       R.busy(null, async () => {
         await R.q(sb.from('purchase_items').insert({ purchase_id: id, product_id: pr.id, unit_id: (pr._scan?.unit_id) || big.id, qty: 1,
@@ -197,7 +202,7 @@
       ${draft ? `<div class="actions"><button class="btn p" id="postD" ${items.length ? '' : 'disabled'}>اعتماد الإذن</button><button class="btn d" id="delD">حذف المسودة</button></div>` : ''}`;
     if (!draft) return;
     $('#addI').onclick = async () => {
-      const pr = await R.pickProduct();
+      const pr = await R.pickProduct(); if (!pr) return;
       if (incoming) {
         const a = await R.ask(R.pname(pr), `<label>الكمية<input name="q" type="number" min="1" required value="1"></label><label>الوحدة<select name="u">${pr.product_units.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>
           <label>رقم الوجبة<input name="b" required dir="ltr" value="${esc(pr._scan?.batch || '')}"></label><label>تاريخ الانتهاء<input name="e" type="date" required value="${pr._scan?.expiry || ''}"></label>
@@ -226,7 +231,7 @@
       ${draft ? `<div class="actions"><button class="btn p" id="postD" ${items.length ? '' : 'disabled'}>اعتماد التحويل</button><button class="btn d" id="delD">حذف المسودة</button></div>` : ''}`;
     if (!draft) return;
     $('#addI').onclick = async () => {
-      const pr = await R.pickProduct(); const b = await batchPick(pr, d.from_wh);
+      const pr = await R.pickProduct(); if (!pr) return; const b = await batchPick(pr, d.from_wh);
       if (b) R.busy(null, async () => { await R.q(sb.from('transfer_items').insert({ transfer_id: id, batch_id: b.batch_id, base_qty: b.qty * b.unit.factor })); R.render(); });
     };
     v.onclick = async e => { const x = e.target.dataset.del; if (x) R.busy(null, async () => { await R.q(sb.from('transfer_items').delete().eq('id', x)); R.render(); }); };
@@ -250,7 +255,7 @@
       ${draft ? '<div class="actions"><button class="btn p" id="postC">اعتماد الجرد وتسوية الفروقات</button><button class="btn d" id="delC">حذف</button></div>' : ''}`;
     if (!draft) return;
     v.onchange = e => { const x = e.target.dataset.ci; if (x) R.q(sb.from('count_items').update({ counted_qty: Math.max(0, +e.target.value || 0) }).eq('id', x)).then(() => e.target.closest('tr').classList.add('hl')).catch(R.err); };
-    $('#addI').onclick = async () => { const pr = await R.pickProduct(); R.busy(null, async () => { const n = await R.rpc('count_add_product', { c: id, prod: pr.id }); R.toast(n ? `أُضيفت ${n} وجبة` : 'موجودة في الجرد'); R.render(); }); };
+    $('#addI').onclick = async () => { const pr = await R.pickProduct(); if (!pr) return; R.busy(null, async () => { const n = await R.rpc('count_add_product', { c: id, prod: pr.id }); R.toast(n ? `أُضيفت ${n} وجبة` : 'موجودة في الجرد'); R.render(); }); };
     $('#postC').onclick = e => R.busy(e.currentTarget, async () => {
       if (!await R.confirm(`اعتماد الجرد؟ ${diff.length} فرق ستُسجل.`)) return;
       const r = await R.rpc('post_count', { c: id }); R.toast(`اعتُمد: ${r.differences} فرق${R.can('view_cost') ? ' بقيمة ' + R.money(r.value) : ''}`); R.render(); R.updatePill();

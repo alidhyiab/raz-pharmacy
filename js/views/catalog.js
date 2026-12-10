@@ -7,7 +7,7 @@
 
   /* ================= products list ================= */
   R.views.products = async (v, [id], alive) => {
-    if (id === 'new') return productForm(v, null);
+    if (id === 'new') { const pf = R._prefill; R._prefill = null; return productForm(v, null, pf); }
     if (id) return productDetail(v, id, alive);
     const p = new URLSearchParams(location.hash.split('?')[1] || '');
     const qs = p.get('q') || '', cat = p.get('cat') || '', flt = p.get('f') || '';
@@ -35,7 +35,7 @@
         <td class="n">${u ? R.money(u.price) + ' / ' + esc(u.name) : '—'}</td><td>${r.s.nearest ? R.expTag(r.s.nearest) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">لا أصناف. أضف أول صنف أو استورد من الدليل.</td></tr>'}</table></div>`;
     $('#pf').onsubmit = async e => {
       e.preventDefault(); const fd = new FormData(e.target); const raw = fd.get('q').trim();
-      if (raw && /^[\d(\]\x1d]/.test(raw)) { const f = await R.findByCode(raw).catch(() => ({})); if (f.product_id) return R.go('products/' + f.product_id); }
+      if (raw && isCode(raw)) { const f = await R.scanToProduct(raw).catch(R.err); if (f?.product_id) R.go('products/' + f.product_id); return; }
       location.hash = '#/products?' + new URLSearchParams(fd);
     };
     v.onclick = e => { const tr = e.target.closest('[data-href]'); if (tr) location.hash = tr.dataset.href; };
@@ -155,6 +155,64 @@
     };
   };
 
+  /* ================= unknown barcode: link it or create a product ================= */
+  R.newProduct = prefill => { R._prefill = prefill; if (R.route().join('/') === 'products/new') R.render(); else R.go('products/new'); };
+  R.resolveCode = raw => new Promise(res => {
+    const c = R.parseCode(raw);
+    const M = R.can('manage_products');
+    const head = `<div class="tot"><div class="actions">${R.icon('scan-barcode', 'l')}<div><h2>باركود غير مسجّل بعد</h2><div class="ltr small" style="text-align:start">${esc(R.showCode(c.key))}${c.batch ? ' · Lot ' + esc(c.batch) : ''}${c.expiry ? ' · EXP ' + esc(c.expiry) : ''}</div></div></div><button class="iconbtn" data-close-btn aria-label="إغلاق">${R.icon('x', 's')}</button></div>`;
+    if (!M) { R.modal(`${head}<div class="msg warn">هذا الباركود غير مربوط بأي صنف. اطلب من الصيدلاني أو المالك ربطه من صفحة الأصناف.</div>`); return res(null); }
+    const sh = R.modal(`${head}
+      <p class="sub" style="margin:0">الدليل الدوائي لا يحتوي باركودات، لذلك يُربط كل باركود مرة واحدة فقط، وبعدها يتعرف عليه البرنامج دائماً.</p>
+      <label>اكتب اسم الدواء (التجاري أو العلمي)<input id="rsQ" autocomplete="off" autofocus placeholder="مثلاً: Augmentin أو Amoxicillin"></label>
+      <div id="rsR" class="stack" style="gap:10px"></div>
+      <div class="actions" style="border-top:1px solid var(--line);padding-top:12px"><span class="sub">لم تجده؟</span><button class="btn" id="rsNew">${R.icon('plus', 's')}صنف جديد يدوياً</button></div>`);
+    const q = sh.querySelector('#rsQ'), box = sh.querySelector('#rsR'); let t, mine = [], refs = [];
+    const draw = () => {
+      box.innerHTML = (mine.length ? `<div class="small" style="font-weight:600">أصنافك — اربط الباركود بالصنف الموجود</div>${mine.map(p => `<div class="res"><span class="actions">${R.icon('package', 's')}<b class="ltr">${esc(R.pname(p))}</b><span class="small">${esc(p.generic_name)}</span></span><button class="btn p" data-link="${p.id}">ربط</button></div>`).join('')}` : '')
+        + (refs.length ? `<div class="small" style="font-weight:600">الدليل الدوائي — أنشئ صنفاً جديداً منه</div>${refs.map(r => `<div class="res"><span class="actions">${R.icon('book-open', 's')}<span><b class="ltr">${esc(r.generic_name)} ${esc(r.strength)}</b> <span class="small">${esc(r.dosage_form)}${r.trade_name ? ' · ' + esc(r.trade_name) : ''}${r.company ? ' · ' + esc(r.company) : ''}</span></span></span><button class="btn" data-ref="${r.id}">إنشاء صنف</button></div>`).join('')}` : '')
+        || (q.value.trim().length > 1 ? `<div class="empty">${R.icon('search')}لا نتائج — اضغط «صنف جديد يدوياً»</div>` : '');
+    };
+    q.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+      const s = q.value.trim(); if (s.length < 2) { mine = []; refs = []; return draw(); }
+      const L = like(s);
+      [mine, refs] = await Promise.all([
+        R.q(sb.from('products').select('id,trade_name,strength,generic_name,product_units(id,factor)').or(`trade_name.ilike.${L},generic_name.ilike.${L}`).limit(6)).catch(() => []),
+        R.q(sb.from('drug_reference').select('*').or(`generic_name.ilike.${L},trade_name.ilike.${L}`).order('generic_name').limit(12)).catch(() => []),
+      ]);
+      if (q.value.trim() === s) draw();
+    }, 220); };
+    box.onclick = async e => {
+      const b = e.target.closest('[data-link],[data-ref]'); if (!b) return;
+      if (b.dataset.link) {
+        const p = mine.find(x => x.id === b.dataset.link);
+        const unit = [...p.product_units].sort((a, z) => z.factor - a.factor)[0];
+        await R.busy(b, async () => {
+          await R.q(sb.from('product_barcodes').insert({ barcode: c.key, product_id: p.id, unit_id: unit.id }));
+          R.modal(''); R.toast(`رُبط الباركود بـ ${R.pname(p)} (بالوحدة الكبرى — تغيّرها من صفحة الصنف)`);
+          res({ product_id: p.id, unit_id: unit.id, batch: c.batch, expiry: c.expiry });
+        });
+      } else {
+        const r = refs.find(x => x.id === b.dataset.ref);
+        await sb.from('drug_ref_barcodes').insert({ barcode: c.key, ref_id: r.id });
+        R.modal(''); res(null);
+        R.newProduct({ ...r, trade_name: r.trade_name || r.generic_name, _barcode: c.key });
+      }
+    };
+    sh.querySelector('#rsNew').onclick = () => { R.modal(''); res(null); R.newProduct({ trade_name: q.value.trim(), _barcode: c.key }); };
+    q.focus();
+  });
+  /* any scanned code → product, or the link/create dialog */
+  R.scanToProduct = async raw => {
+    const f = await R.findByCode(raw);
+    if (f.product_id) return f;
+    const c = R.parseCode(raw);
+    const g = await R.q(sb.from('drug_ref_barcodes').select('ref_id,drug_reference(*)').eq('barcode', c.key).maybeSingle()).catch(() => null);
+    if (g && R.can('manage_products')) { R.toast('الباركود معروف في الدليل؛ أكمل بيانات الصنف'); R.newProduct({ ...g.drug_reference, trade_name: g.drug_reference.trade_name || g.drug_reference.generic_name, _barcode: c.key }); return null; }
+    return R.resolveCode(raw);
+  };
+  const isCode = s => /^\d{8,14}$/.test(s) || /^(\]|\(01\)|01\d{14})/.test(s) || s.includes('\x1d');
+
   /* ================= drug guide ================= */
   R.views.guideImportCheck = async () => {
     try {
@@ -200,27 +258,26 @@
         ${rows.map(r => `<tr><td class="ltr" style="text-align:start">${esc(r.generic_name)}</td><td class="ltr">${esc(r.strength)}</td><td>${esc(r.dosage_form)}</td>
           <td class="hide-s">${esc(r.trade_name)}${r.company ? ' <span class="small">' + esc(r.company) + '</span>' : ''}</td><td class="hide-s small">${esc(r.section)}</td>
           <td class="n">${r.kimadia_price ? R.n(r.kimadia_price) + ' ' + esc(r.currency) : '—'}</td>
-          <td>${R.can('manage_products') ? `<button class="btn" data-add="${r.id}">إضافة للأصناف</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا نتائج</td></tr>'}</table></div>` : '<div class="empty">اكتب اسم المادة للبحث</div>'}`;
+          <td><div class="actions" style="flex-wrap:nowrap">${M ? `<button class="iconbtn" data-edit="${r.id}" title="تعديل المادة" aria-label="تعديل المادة">${R.icon('pencil', 's')}</button>` : ''}${R.can('manage_products') ? `<button class="btn" data-add="${r.id}">${R.icon('plus', 's')}إضافة للأصناف</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا نتائج</td></tr>'}</table></div>` : '<div class="empty">اكتب اسم المادة للبحث</div>'}`;
     $('#impB') && ($('#impB').onclick = e => importGuide(e.currentTarget));
     $('#gf').onsubmit = async e => {
       e.preventDefault(); const raw = e.target.q.value.trim();
-      if (/^\d{8,14}$/.test(raw) || raw.startsWith('01') || raw.startsWith('(')) {
-        const c = R.parseCode(raw);
-        const f = await R.findByCode(raw).catch(() => ({}));
-        if (f.product_id) { R.toast('هذا الباركود مرتبط بصنف عندك'); return R.go('products/' + f.product_id); }
-        const g = await R.q(sb.from('drug_ref_barcodes').select('ref_id,drug_reference(*)').eq('barcode', c.key).maybeSingle()).catch(() => null);
-        if (g) { R.toast('الباركود معروف في الدليل؛ أكمل بيانات الصنف'); return productForm(v, null, { ...g.drug_reference, _barcode: c.key }); }
-        R.toast('باركود جديد: ابحث عن المادة بالاسم ثم أضفها، وسيُربط الباركود بها', 'warn', 6000);
-        R._pendingCode = c.key; return;
-      }
+      if (isCode(raw)) { const f = await R.scanToProduct(raw).catch(R.err); if (f?.product_id) { R.toast('هذا الباركود مرتبط بصنف عندك'); R.go('products/' + f.product_id); } return; }
       location.hash = '#/guide?' + new URLSearchParams({ q: raw });
     };
     v.onclick = async e => {
-      const id = e.target.dataset.add; if (!id) return;
-      const r = rows.find(x => x.id === id);
-      const code = R._pendingCode; R._pendingCode = null;
-      if (code && M) await sb.from('drug_ref_barcodes').insert({ barcode: code, ref_id: id });
-      productForm(v, null, { ...r, trade_name: r.trade_name || r.generic_name, _barcode: code || '' });
+      const ed = e.target.closest('[data-edit]');
+      if (ed) return editRef(rows.find(x => x.id === ed.dataset.edit));
+      const ad = e.target.closest('[data-add]'); if (!ad) return;
+      const r = rows.find(x => x.id === ad.dataset.add);
+      R.newProduct({ ...r, trade_name: r.trade_name || r.generic_name });
+    };
+    const editRef = async r => {
+      const F = (k, l, ltr) => `<label>${l}<input name="${k}" value="${esc(r[k] ?? '')}" ${ltr ? 'dir="ltr"' : ''}></label>`;
+      const a = await R.ask('تعديل مادة في الدليل', F('generic_name', 'الاسم العلمي', 1) + F('strength', 'التركيز', 1) + F('dosage_form', 'الشكل') + F('trade_name', 'الاسم التجاري', 1)
+        + F('company', 'الشركة') + F('country', 'البلد') + F('section', 'القسم') + F('pack', 'التعبئة') + `<label>سعر كيماديا<input name="kimadia_price" type="number" step="any" value="${r.kimadia_price ?? ''}"></label>` + `<label class="full">ملاحظات<input name="notes" value="${esc(r.notes ?? '')}"></label>`);
+      if (!a) return;
+      R.busy(null, async () => { await R.q(sb.from('drug_reference').update({ ...a, kimadia_price: a.kimadia_price === '' ? null : +a.kimadia_price, needs_review: false }).eq('id', r.id)); R.toast('حُفظ التعديل'); R.render(); });
     };
     $('#addRef') && ($('#addRef').onclick = async () => {
       const a = await R.ask('مادة جديدة في الدليل', `<label>الاسم العلمي<input name="generic_name" required dir="ltr"></label><label>التركيز<input name="strength" dir="ltr"></label><label>الشكل<input name="dosage_form"></label>
