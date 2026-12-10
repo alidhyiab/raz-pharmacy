@@ -268,3 +268,4 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600}
   body.printing .app,body.printing .bottom,body.printing #toast{display:none!important}body.printing #printarea{display:block!important}
 }
 label>.kbd{align-self:flex-start}
+.btn{white-space:nowrap}
