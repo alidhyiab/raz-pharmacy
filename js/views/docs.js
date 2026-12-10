@@ -36,11 +36,12 @@
     if (id) return purchaseDoc(v, id, alive);
     const rows = await R.q(sb.from('purchases').select('id,number,invoice_date,supplier_invoice_no,total,consignment_value,status,payment_type,currency,suppliers(name)').order('created_at', { ascending: false }).limit(200));
     if (!alive()) return;
-    v.innerHTML = `<div class="top"><h1>المشتريات</h1><div class="actions"><button class="btn p" id="newP">+ فاتورة شراء</button></div></div>
+    v.innerHTML = `<div class="top"><h1>المشتريات</h1><div class="actions"><button class="btn" id="photoP">${R.icon('camera', 's')}قراءة فاتورة من صورة</button><button class="btn p" id="newP">${R.icon('plus', 's')}فاتورة شراء</button></div></div>
       <div class="tbl"><table><tr><th>الرقم</th><th>التاريخ</th><th>المورد</th><th class="hide-s">رقم فاتورته</th><th>الدفع</th><th class="n">المبلغ</th><th>الحالة</th></tr>
       ${rows.map(r => `<tr class="click" data-href="#/purchases/${r.id}"><td class="ltr">${esc(r.number || '—')}</td><td>${R.d(r.invoice_date)}</td><td>${esc(r.suppliers?.name)}</td><td class="hide-s ltr">${esc(r.supplier_invoice_no)}</td>
         <td>${r.payment_type === 'cash' ? 'نقدي' : 'آجل'}</td><td class="n">${r.status === 'posted' ? R.money(r.total) : '—'}</td><td>${STATUS[r.status]}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا فواتير شراء</td></tr>'}</table></div>`;
     v.onclick = e => { const tr = e.target.closest('[data-href]'); if (tr) location.hash = tr.dataset.href; };
+    $('#photoP').onclick = () => R.readInvoicePhoto(null);
     $('#newP').onclick = async () => {
       const sups = await R.q(sb.from('suppliers').select('id,name').eq('is_active', true).order('name'));
       if (!sups.length) { R.toast('أضف مورداً أولاً من صفحة الموردين', 'warn'); return R.go('suppliers'); }
@@ -63,6 +64,11 @@
     ]);
     if (!alive()) return;
     const draft = p.status === 'draft';
+    const rate = p.currency === 'USD' ? (+p.usd_rate || +R.st?.usd_rate || 1) : 1;
+    const step = +R.st?.rounding_step || 0;
+    const costOf = i => (+i.unit_price || 0) * rate * (+i.qty || 0) / Math.max(1, (+i.qty || 0) + (+i.bonus || 0));
+    const marginOf = i => { const c = costOf(i); return c > 0 && +i.new_price > 0 ? Math.round((i.new_price / c - 1) * 1000) / 10 : ''; };
+    const priceFor = (i, m) => R.roundStep(costOf(i) * (1 + m / 100), step);
     const rows = items.map(i => {
       const us = i.products.product_units.sort((a, b) => a.factor - b.factor);
       return draft ? `<div class="pl" data-it="${i.id}"><label>الصنف<b>${esc(R.pname(i.products))}</b></label>
@@ -72,7 +78,9 @@
         <label>الوجبة<input data-f="batch_no" value="${esc(i.batch_no)}" dir="ltr" required></label>
         <label>الانتهاء<input data-f="expiry" type="date" value="${i.expiry}"></label>
         <button class="btn d" data-del="${i.id}" title="حذف" style="align-self:end">×</button>
-        <label>سعر بيع جديد للوحدة<input data-f="new_price" type="number" min="0" step="any" value="${i.new_price ?? ''}" placeholder="${R.n(us.find(u => u.id === i.unit_id)?.price)}"></label>
+        <label>الربح %<input data-m="${i.id}" type="number" step="any" value="${marginOf(i)}" placeholder="${R.st?.margin_pct ?? 25}"></label>
+        <label>سعر البيع (د.ع) لل${esc(us.find(u => u.id === i.unit_id)?.name || 'وحدة')}<input data-f="new_price" type="number" min="0" step="any" value="${i.new_price ?? ''}" placeholder="الحالي ${R.n(us.find(u => u.id === i.unit_id)?.price)}"></label>
+        <span class="small" style="align-self:center">الكلفة الفعلية ${R.n(Math.round(costOf(i)))} د.ع${+i.bonus ? ' (بعد البونص)' : ''}</span>
         <label>المخزن<select data-f="warehouse_id">${R.opts(whs, i.warehouse_id, w => w.name, 'مخزن البيع')}</select></label>
         <label class="chk"><input type="checkbox" data-f="is_consignment" ${i.is_consignment ? 'checked' : ''}> أمانة</label></div>`
         : `<tr><td>${esc(R.pname(i.products))}</td><td class="n">${i.qty}${i.bonus ? ' + ' + i.bonus : ''} ${esc(us.find(u => u.id === i.unit_id)?.name)}</td><td class="n">${R.n(i.unit_price)}</td><td class="ltr">${esc(i.batch_no)}</td><td>${R.d(i.expiry)}</td><td class="n">${R.n(i.qty * i.unit_price)}</td>
@@ -81,7 +89,11 @@
     const gross = items.reduce((t, i) => t + i.qty * i.unit_price, 0);
     v.innerHTML = `<div class="top"><div><h1>فاتورة شراء ${esc(p.number || '(مسودة)')}</h1><div class="sub">${esc(p.suppliers?.name)} · ${R.d(p.invoice_date)} · ${p.payment_type === 'cash' ? 'نقدي' : 'آجل'} · ${p.currency}${p.supplier_invoice_no ? ' · رقم المورد ' + esc(p.supplier_invoice_no) : ''}</div></div>
       <div class="actions">${STATUS[p.status]}${draft ? '<button class="btn d" id="delP">حذف المسودة</button>' : ''}<a class="btn" href="#/purchases">رجوع</a></div></div>
-      ${draft ? `<div class="card"><div class="tot"><h2>الأصناف</h2><button class="btn p" id="addI">+ صنف (بحث أو باركود)</button></div><div id="plBox">${rows.join('') || '<div class="empty">أضف الأصناف. مسح الرمز المربع يملأ الوجبة والانتهاء تلقائياً.</div>'}</div>
+      ${draft ? `<div class="card"><div class="tot"><h2>الأصناف</h2><div class="actions"><button class="btn" id="photoI">${R.icon('camera', 's')}قراءة فاتورة من صورة</button><button class="btn p" id="addI">${R.icon('plus', 's')}صنف (بحث أو باركود)</button></div></div>
+        ${items.length ? `<div class="actions mutebox" style="background:var(--soft);border-radius:12px;padding:10px 12px"><span class="actions">${R.icon('percent', 's')}<b>نسبة الربح لكل الأصناف</b></span>
+          <input id="mAll" type="number" step="any" value="${R.st?.margin_pct ?? 25}" style="width:90px"><span>%</span>
+          <button class="btn" id="mApply">تطبيق على الكل</button>
+          <label class="chk"><input type="checkbox" id="mProp" checked> عدّل أسعار الوحدات الأخرى بالتناسب عند الاعتماد</label></div>` : ''}<div id="plBox">${rows.join('') || '<div class="empty">أضف الأصناف. مسح الرمز المربع يملأ الوجبة والانتهاء تلقائياً.</div>'}</div>
         <div class="form"><label>خصم على الفاتورة (${p.currency})<input id="pDisc" type="number" min="0" step="any" value="${p.discount}"></label><label>ملاحظات<input id="pNotes" value="${esc(p.notes)}"></label></div>
         <div class="tot"><span>المجموع قبل الخصم</span><b>${R.n(gross)} ${p.currency}</b></div>
         <div class="actions"><button class="btn p" id="postP" ${items.length ? '' : 'disabled'}>اعتماد الفاتورة وإدخال المخزون</button><span class="note">بعد الاعتماد لا تُعدّل؛ تُصحح بمرتجع.</span></div></div>`
@@ -99,7 +111,18 @@
     }
     const save = async (row, f, val) => R.q(sb.from('purchase_items').update({ [f]: val }).eq('id', row)).catch(R.err);
     $('#plBox').onchange = e => {
-      const el = e.target, f = el.dataset.f; if (!f) return;
+      const el = e.target;
+      if (el.dataset.m) {
+        const it = items.find(x => x.id === el.dataset.m); if (el.value === '') return;
+        it.new_price = priceFor(it, +el.value);
+        const np = el.closest('[data-it]').querySelector('[data-f=new_price]'); np.value = it.new_price;
+        return save(it.id, 'new_price', it.new_price);
+      }
+      if (el.dataset.f === 'new_price' || ['unit_price', 'qty', 'bonus'].includes(el.dataset.f)) {
+        const it = items.find(x => x.id === el.closest('[data-it]').dataset.it); it[el.dataset.f] = el.value === '' ? null : +el.value;
+        const mi = el.closest('[data-it]').querySelector('[data-m]'); if (mi) mi.value = marginOf(it);
+      }
+      const f = el.dataset.f; if (!f) return;
       const val = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : +el.value) : (el.value || (f === 'warehouse_id' ? null : ''));
       save(el.closest('[data-it]').dataset.it, f, val);
     };
@@ -115,10 +138,21 @@
         R.render();
       });
     };
+    $('#mApply') && ($('#mApply').onclick = e => R.busy(e.currentTarget, async () => {
+      const m = +$('#mAll').value;
+      for (const it of items) { it.new_price = priceFor(it, m); await R.q(sb.from('purchase_items').update({ new_price: it.new_price }).eq('id', it.id)); }
+      R.toast(`طُبّقت نسبة ربح ${m}% على ${items.length} صنف`); R.render();
+    }));
+    $('#photoI').onclick = () => R.readInvoicePhoto ? R.readInvoicePhoto(p) : R.toast('غير متوفر', 'warn');
     $('#delP').onclick = async () => { if (await R.confirm('حذف المسودة؟', 'حذف', true)) R.busy(null, async () => { await R.q(sb.from('purchases').delete().eq('id', id)); R.go('purchases'); }); };
     $('#postP').onclick = e => R.busy(e.currentTarget, async () => {
       await new Promise(r => setTimeout(r, 300));
+      const prop = $('#mProp')?.checked;
       const r = await R.rpc('post_purchase', { pid: id });
+      if (prop) for (const it of items.filter(x => +x.new_price > 0)) {
+        const us = it.products.product_units, base = us.find(u => u.id === it.unit_id);
+        for (const u of us) if (u.id !== it.unit_id && base) await sb.from('product_units').update({ price: R.roundStep(it.new_price * u.factor / base.factor, step) }).eq('id', u.id);
+      }
       R.toast(`اعتُمدت ${r.number}: ${R.money(r.total)}`); R.render(); R.updatePill();
     });
   };
@@ -262,4 +296,126 @@
     });
     $('#delC').onclick = async () => { if (await R.confirm('حذف الجرد؟', 'حذف', true)) R.busy(null, async () => { await R.q(sb.from('counts').delete().eq('id', id)); R.go('stock/counts'); }); };
   };
+
+  /* ================= read a purchase invoice from a photo (Claude) ================= */
+  const shrink = file => new Promise((res, rej) => {
+    if (file.type === 'application/pdf') { const r = new FileReader(); r.onload = () => res({ data: r.result.split(',')[1], media_type: file.type, url: null }); r.onerror = rej; r.readAsDataURL(file); return; }
+    const img = new Image(); img.onload = () => {
+      const k = Math.min(1, 2200 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85); res({ data: url.split(',')[1], media_type: 'image/jpeg', url });
+    }; img.onerror = () => rej(new Error('تعذّر فتح الصورة')); img.src = URL.createObjectURL(file);
+  });
+  const words = s => String(s || '').replace(/[^\p{L}\p{N}\s.]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
+  const matchProduct = async it => {
+    const w = words(it.name)[0] || words(it.generic_name)[0]; if (!w) return { prods: [], refs: [] };
+    const L = `%${w.replace(/[iy]/gi, '_')}%`;
+    const [prods, refs] = await Promise.all([
+      R.q(sb.from('products').select('id,trade_name,strength,generic_name,base_unit,product_units(id,name,factor,price)').eq('is_active', true).or(`trade_name.ilike.${L},generic_name.ilike.${L}`).limit(8)).catch(() => []),
+      R.q(sb.from('drug_reference').select('id,generic_name,strength,dosage_form,trade_name,company').or(`trade_name.ilike.${L},generic_name.ilike.${L}`).limit(8)).catch(() => []),
+    ]);
+    const st = String(it.strength || it.name).replace(/\s/g, '').toLowerCase();
+    const score = x => (String(x.strength || '').replace(/\s/g, '').toLowerCase() && st.includes(String(x.strength).replace(/\s/g, '').toLowerCase()) ? 2 : 0) + (String(x.trade_name || '').toLowerCase().startsWith(w.toLowerCase()) ? 1 : 0);
+    prods.sort((a, b) => score(b) - score(a)); refs.sort((a, b) => score(b) - score(a));
+    return { prods, refs };
+  };
+
+  R.readInvoicePhoto = async purchase => {
+    const sh = R.modal(`<div class="tot"><h2>قراءة فاتورة شراء من صورة</h2><button class="iconbtn" data-close-btn aria-label="إغلاق">${R.icon('x', 's')}</button></div>
+      <p class="sub" style="margin:0">صوّر فاتورة المذخر كاملة وواضحة ومستوية، أو ارفع ملف PDF. يقرأ البرنامج رقم الفاتورة والمذخر والأصناف والكميات والبونص وأسعار الشراء، ثم تراجعها قبل الحفظ.</p>
+      <label class="btn p" style="min-height:56px;cursor:pointer">${R.icon('camera')}اختر صورة الفاتورة أو صوّرها<input type="file" id="invF" accept="image/*,application/pdf" style="display:none"></label>
+      <div id="invS"></div>`);
+    sh.querySelector('#invF').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const st = sh.querySelector('#invS');
+      st.innerHTML = `<div class="empty"><div class="skel" style="width:100%"><i class="h"></i></div>جارٍ قراءة الفاتورة… (10 إلى 40 ثانية)</div>`;
+      try {
+        const f = await shrink(file);
+        const { data: { session } } = await sb.auth.getSession();
+        const r = await fetch(window.RAZ_CONFIG.url + '/functions/v1/read-invoice', { method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: window.RAZ_CONFIG.key, Authorization: 'Bearer ' + session.access_token },
+          body: JSON.stringify({ data: f.data, media_type: f.media_type }) }).then(x => x.json());
+        if (r.error) throw new Error(r.error);
+        await reviewInvoice(r.invoice, f.url, purchase);
+      } catch (er) { st.innerHTML = `<div class="msg err">${R.icon('circle-x')}<span>${esc(er.message || er)}</span></div>`; }
+    };
+  };
+
+  const reviewInvoice = async (inv, imgUrl, purchase) => {
+    const items = (inv.items || []).filter(x => x.name);
+    const sups = await R.q(sb.from('suppliers').select('id,name').eq('is_active', true).order('name'));
+    const sn = String(inv.supplier_name || '').trim();
+    const supGuess = sups.find(s => sn && (s.name.includes(sn) || sn.includes(s.name)));
+    const matches = await Promise.all(items.map(matchProduct));
+    const margin = R.st?.margin_pct ?? 25;
+    const optFor = (i, m) => `<select data-pick="${i}" style="min-width:220px">
+        ${m.prods.map((p, k) => `<option value="p:${p.id}" ${k === 0 ? 'selected' : ''}>✓ ${esc(R.pname(p))}</option>`).join('')}
+        ${m.refs.slice(0, 5).map((r, k) => `<option value="r:${r.id}" ${!m.prods.length && k === 0 ? 'selected' : ''}>+ صنف جديد من الدليل: ${esc(r.generic_name + ' ' + (r.strength || ''))}</option>`).join('')}
+        <option value="new" ${!m.prods.length && !m.refs.length ? 'selected' : ''}>+ صنف جديد باسم الفاتورة</option><option value="skip">تجاهل هذا السطر</option></select>`;
+    const sum = items.reduce((t, x) => t + (+x.qty || 0) * (+x.unit_price || 0), 0);
+    const sh = R.modal(`<div class="tot"><h2>راجع الفاتورة قبل الحفظ</h2><button class="iconbtn" data-close-btn aria-label="إغلاق">${R.icon('x', 's')}</button></div>
+      ${inv.notes ? `<div class="msg warn">${R.icon('info')}<span>${esc(inv.notes)}</span></div>` : ''}
+      <div class="form">
+        ${purchase ? '' : `<label>المذخر (المورد)<select id="rvSup">${supGuess ? '' : `<option value="new">+ مورد جديد: ${esc(sn || 'بلا اسم')}</option>`}${sups.map(s => `<option value="${s.id}" ${s.id === supGuess?.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`}
+        <label>رقم الفاتورة<input id="rvNo" dir="ltr" value="${esc(inv.invoice_no || '')}"></label>
+        <label>التاريخ<input id="rvDate" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(inv.invoice_date || '') ? inv.invoice_date : R.today()}"></label>
+        ${purchase ? '' : `<label>الدفع<select id="rvPay"><option value="credit">آجل</option><option value="cash">نقدي</option></select></label>`}
+        <label>نسبة الربح لكل الأصناف %<input id="rvM" type="number" step="any" value="${margin}"></label>
+      </div>
+      <div class="tbl" style="max-height:46vh;overflow:auto"><table><tr><th>كما في الفاتورة</th><th>يُربط بـ</th><th class="n">الكمية</th><th class="n">بونص</th><th class="n">سعر الشراء</th><th>الوجبة</th><th>الانتهاء</th></tr>
+        ${items.map((x, i) => `<tr class="${x.unsure ? 'hl' : ''}"><td><b class="ltr">${esc(x.name)}</b>${x.unsure ? ' <span class="tag t-yel">تحقق</span>' : ''}<div class="small">${esc([x.strength, x.form, x.unit].filter(Boolean).join(' · '))}</div></td>
+          <td>${optFor(i, matches[i])}</td>
+          <td><input data-k="qty" data-i="${i}" type="number" min="0" value="${+x.qty || 0}" style="width:70px"></td>
+          <td><input data-k="bonus" data-i="${i}" type="number" min="0" value="${+x.bonus || 0}" style="width:60px"></td>
+          <td><input data-k="unit_price" data-i="${i}" type="number" min="0" step="any" value="${+x.unit_price || 0}" style="width:100px"></td>
+          <td><input data-k="batch_no" data-i="${i}" dir="ltr" value="${esc(x.batch_no || '')}" style="width:100px"></td>
+          <td><input data-k="expiry" data-i="${i}" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(x.expiry || '') ? x.expiry : ''}"></td></tr>`).join('')}</table></div>
+      <div class="tot"><span class="sub">${items.length} سطر · المجموع المقروء ${R.n(sum)}${+inv.total ? ` · المطبوع على الفاتورة ${R.n(inv.total)}` : ''}${+inv.discount ? ` · خصم ${R.n(inv.discount)}` : ''}</span>
+        ${imgUrl ? `<a href="${imgUrl}" target="_blank" class="small">عرض الصورة</a>` : ''}</div>
+      ${+inv.total && Math.abs(sum - (+inv.discount || 0) - inv.total) > 1 ? `<div class="msg warn">${R.icon('triangle-alert')}<span>المجموع المقروء لا يطابق مجموع الفاتورة. راجع الكميات والأسعار.</span></div>` : ''}
+      <p class="note" style="margin:0">الأصناف الجديدة تُنشأ بوحدة واحدة (علبة)، وتستطيع إضافة الشريط والحبة لاحقاً من صفحة الصنف. الأسطر بلا تاريخ انتهاء تأخذ تاريخاً بعد سنتين؛ صحّحه في المسودة.</p>
+      <div class="actions"><button class="btn p" id="rvGo">${R.icon('check', 's')}إنشاء مسودة فاتورة الشراء</button><button class="btn" data-close-btn>إلغاء</button></div>`);
+    sh.style.maxWidth = '1100px';
+    sh.oninput = e => { const el = e.target; if (el.dataset.k) items[+el.dataset.i][el.dataset.k] = el.type === 'number' ? +el.value : el.value; };
+    sh.querySelector('#rvGo').onclick = e => R.busy(e.currentTarget, async () => {
+      const m = +sh.querySelector('#rvM').value || 0, step = +R.st?.rounding_step || 0;
+      let pid = purchase?.id;
+      if (!pid) {
+        let supId = sh.querySelector('#rvSup').value;
+        if (supId === 'new') { const [s] = await R.q(sb.from('suppliers').insert({ name: sn || 'مذخر — ' + (inv.invoice_no || R.today()) }).select()); supId = s.id; R.forget('suppliers'); }
+        const [np] = await R.q(sb.from('purchases').insert({ supplier_id: supId, supplier_invoice_no: sh.querySelector('#rvNo').value, invoice_date: sh.querySelector('#rvDate').value,
+          payment_type: sh.querySelector('#rvPay').value, currency: inv.currency === 'USD' ? 'USD' : 'IQD', usd_rate: inv.currency === 'USD' ? R.st?.usd_rate : null, discount: +inv.discount || 0 }).select());
+        pid = np.id;
+      } else {
+        const upd = { supplier_invoice_no: purchase.supplier_invoice_no || sh.querySelector('#rvNo').value };
+        if (!+purchase.discount && +inv.discount) upd.discount = +inv.discount;
+        await R.q(sb.from('purchases').update(upd).eq('id', pid));
+      }
+      const rate = inv.currency === 'USD' ? (+R.st?.usd_rate || 1) : 1;
+      let added = 0;
+      for (let i = 0; i < items.length; i++) {
+        const x = items[i], pick = sh.querySelector(`[data-pick="${i}"]`).value; if (pick === 'skip' || !(+x.qty > 0 || +x.bonus > 0)) continue;
+        let prodId, unitId;
+        if (pick.startsWith('p:')) {
+          const p = matches[i].prods.find(z => z.id === pick.slice(2)); prodId = p.id;
+          const us = [...p.product_units].sort((a, b) => b.factor - a.factor);
+          unitId = (us.find(u => u.name === (x.unit || 'علبة')) || us[0]).id;
+        } else {
+          const ref = pick.startsWith('r:') ? matches[i].refs.find(z => z.id === pick.slice(2)) : null;
+          const [np] = await R.q(sb.from('products').insert({ trade_name: x.name.trim(), strength: x.strength || ref?.strength || '', generic_name: x.generic_name || ref?.generic_name || '',
+            dosage_form: x.form || ref?.dosage_form || '', base_unit: x.unit || 'علبة', reference_id: ref?.id || null }).select());
+          const [u] = await R.q(sb.from('product_units').insert({ product_id: np.id, name: x.unit || 'علبة', factor: 1, price: 0, is_default: true }).select());
+          prodId = np.id; unitId = u.id;
+        }
+        const cost = (+x.unit_price || 0) * rate * (+x.qty || 0) / Math.max(1, (+x.qty || 0) + (+x.bonus || 0));
+        await R.q(sb.from('purchase_items').insert({ purchase_id: pid, product_id: prodId, unit_id: unitId, qty: +x.qty || 0, bonus: +x.bonus || 0, unit_price: +x.unit_price || 0,
+          batch_no: (x.batch_no || '').trim() || 'B-' + (sh.querySelector('#rvNo').value || R.today().replace(/-/g, '')), expiry: x.expiry || R.addDays(R.today(), 730),
+          new_price: cost > 0 ? R.roundStep(cost * (1 + m / 100), step) : null }));
+        added++;
+      }
+      R.modal(''); R.toast(`أُضيف ${added} صنف إلى المسودة. راجعها ثم اعتمدها.`);
+      if (R.route().join('/') === 'purchases/' + pid) R.render(); else R.go('purchases/' + pid);
+    });
+  };
+
 })();

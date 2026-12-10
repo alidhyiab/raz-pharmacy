@@ -232,40 +232,73 @@
         await R.q(sb.from('drug_reference').insert(part));
         box.textContent = `جارٍ الاستيراد… ${Math.min(i + 400, rows.length)} / ${rows.length}`;
       }
-      R.toast(`استُورد الدليل: ${rows.length} صنف`); R.render();
+      delete R.cache.guideFacets; R.toast(`استُورد الدليل: ${rows.length} صنف`); R.render();
     });
   };
   R.views.guide = async (v, _a, alive) => {
     const p = new URLSearchParams(location.hash.split('?')[1] || '');
-    const qs = p.get('q') || '', sec = p.get('sec') || '';
-    const { count } = await sb.from('drug_reference').select('id', { count: 'exact', head: true });
-    let rows = [];
-    if (qs || sec) {
-      let q = sb.from('drug_reference').select('*').order('generic_name').limit(200);
-      if (qs) q = q.or(`generic_name.ilike.${like(qs)},trade_name.ilike.${like(qs)},company.ilike.${like(qs)}`);
-      if (sec) q = q.eq('section', sec);
-      rows = await R.q(q);
+    const qs = p.get('q') || '', sec = p.get('sec') || '', form = p.get('form') || '', rev = p.get('rev') || '';
+    const PER = 50, page = Math.max(1, +p.get('page') || 1);
+    if (!R.cache.guideFacets) {
+      let all = [];
+      for (let from = 0; ; from += 1000) { const part = await R.q(sb.from('drug_reference').select('section,dosage_form').range(from, from + 999)).catch(() => []); all = all.concat(part); if (part.length < 1000) break; }
+      const uniq = k => [...new Set(all.map(x => x[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
+      R.cache.guideFacets = { sections: uniq('section'), forms: uniq('dosage_form'), total: all.length };
     }
+    const fc = R.cache.guideFacets;
+    let q = sb.from('drug_reference').select('*', { count: 'exact' }).order('generic_name').order('strength').range((page - 1) * PER, page * PER - 1);
+    if (qs) q = q.or(`generic_name.ilike.${like(qs)},trade_name.ilike.${like(qs)},company.ilike.${like(qs)}`);
+    if (sec) q = q.eq('section', sec);
+    if (form) q = q.eq('dosage_form', form);
+    if (rev) q = q.eq('needs_review', true);
+    const { data: rows0, count, error } = await q; if (error) throw error;
+    const rows = rows0 || [];
     if (!alive()) return;
+    const pages = Math.max(1, Math.ceil((count || 0) / PER));
     const M = R.can('manage_guide') || R.can('manage_products');
-    v.innerHTML = `<div class="top"><div><h1>الدليل الدوائي العراقي</h1><div class="sub">${R.n(count || 0)} مادة · ابحث ثم أضف الصنف إلى أصنافك بضغطة</div></div>
-      <div class="actions">${M ? '<button class="btn" id="addRef">+ مادة يدوية</button>' : ''}</div></div>
-      ${!count && M ? `<div class="card"><b>الدليل فارغ في القاعدة السحابية</b><p class="note">يحتوي الملف المرفق مع الموقع على 3,009 مادة من دليل وزارة الصحة وكيماديا. الاستيراد مرة واحدة ويأخذ أقل من دقيقة.</p>
+    const link = o => '#/guide?' + new URLSearchParams(Object.entries({ q: qs, sec, form, rev, ...o }).filter(x => x[1]));
+    const opt = (list, cur) => list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    v.innerHTML = `<div class="top"><div><h1>الدليل الدوائي العراقي</h1><div class="sub">${R.n(fc.total)} مادة في الدليل · ${R.n(count || 0)} مطابقة للعرض</div></div>
+      <div class="actions">${M ? `<button class="btn" id="addRef">${R.icon('plus', 's')}مادة جديدة</button>` : ''}</div></div>
+      ${!fc.total && M ? `<div class="card"><b>الدليل فارغ في القاعدة السحابية</b><p class="note">يحتوي الملف المرفق مع الموقع على 3,009 مادة من دليل وزارة الصحة وكيماديا. الاستيراد مرة واحدة ويأخذ أقل من دقيقة.</p>
         <div class="actions"><button class="btn p" id="impB">استيراد الدليل</button><span id="impBox" class="small"></span></div></div>` : ''}
-      <form class="toolbar" id="gf"><label class="grow">بحث بالاسم العلمي أو التجاري أو الشركة<input type="search" name="q" value="${esc(qs)}" id="gq" autofocus></label>
-        <button class="btn" type="button" data-cam="#gq">${R.icon('camera','s')}باركود</button><button class="btn">بحث</button></form>
-      ${qs || sec ? `<div class="tbl"><table><tr><th>المادة العلمية</th><th>التركيز</th><th>الشكل</th><th class="hide-s">التجاري / الشركة</th><th class="hide-s">القسم</th><th class="n">سعر كيماديا</th><th></th></tr>
-        ${rows.map(r => `<tr><td class="ltr" style="text-align:start">${esc(r.generic_name)}</td><td class="ltr">${esc(r.strength)}</td><td>${esc(r.dosage_form)}</td>
+      <form class="toolbar" id="gf"><label class="grow">بحث بالاسم العلمي أو التجاري أو الشركة<input type="search" name="q" value="${esc(qs)}" id="gq"></label>
+        <label>القسم<select name="sec"><option value="">كل الأقسام</option>${opt(fc.sections, sec)}</select></label>
+        <label>الشكل<select name="form"><option value="">كل الأشكال</option>${opt(fc.forms, form)}</select></label>
+        <label class="chk" style="align-self:center"><input type="checkbox" name="rev" value="1" ${rev ? 'checked' : ''}> تحتاج مراجعة فقط</label>
+        <button class="btn" type="button" data-cam="#gq">${R.icon('camera', 's')}باركود</button><button class="btn p">${R.icon('search', 's')}عرض</button>
+        ${qs || sec || form || rev ? `<a class="btn" href="#/guide">${R.icon('x', 's')}مسح الفلاتر</a>` : ''}</form>
+      <div class="tbl"><table><tr><th>المادة العلمية</th><th>التركيز</th><th>الشكل</th><th class="hide-s">التجاري / الشركة</th><th class="hide-s">القسم</th><th class="n">سعر كيماديا</th><th></th></tr>
+        ${rows.map(r => `<tr><td class="ltr" style="text-align:start">${esc(r.generic_name)}${r.needs_review ? ' <span class="tag t-yel">مراجعة</span>' : ''}</td><td class="ltr">${esc(r.strength)}</td><td>${esc(r.dosage_form)}</td>
           <td class="hide-s">${esc(r.trade_name)}${r.company ? ' <span class="small">' + esc(r.company) + '</span>' : ''}</td><td class="hide-s small">${esc(r.section)}</td>
           <td class="n">${r.kimadia_price ? R.n(r.kimadia_price) + ' ' + esc(r.currency) : '—'}</td>
-          <td><div class="actions" style="flex-wrap:nowrap">${M ? `<button class="iconbtn" data-edit="${r.id}" title="تعديل المادة" aria-label="تعديل المادة">${R.icon('pencil', 's')}</button>` : ''}${R.can('manage_products') ? `<button class="btn" data-add="${r.id}">${R.icon('plus', 's')}إضافة للأصناف</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا نتائج</td></tr>'}</table></div>` : '<div class="empty">اكتب اسم المادة للبحث</div>'}`;
+          <td><div class="actions" style="flex-wrap:nowrap;justify-content:flex-end">
+            <button class="iconbtn" data-view="${r.id}" title="عرض التفاصيل" aria-label="عرض التفاصيل">${R.icon('eye', 's')}</button>
+            ${M ? `<button class="iconbtn" data-edit="${r.id}" title="تعديل" aria-label="تعديل">${R.icon('pencil', 's')}</button><button class="iconbtn" data-delref="${r.id}" title="حذف" aria-label="حذف" style="color:var(--crit)">${R.icon('trash-2', 's')}</button>` : ''}
+            ${R.can('manage_products') ? `<button class="btn" data-add="${r.id}">${R.icon('plus', 's')}إضافة للأصناف</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">${R.icon('search')}لا نتائج</div></td></tr>`}</table></div>
+      ${pages > 1 ? `<div class="actions" style="justify-content:center">
+        <a class="btn ${page <= 1 ? 'disabled' : ''}" href="${link({ page: Math.max(1, page - 1) })}" ${page <= 1 ? 'aria-disabled="true" style="pointer-events:none;opacity:.45"' : ''}>${R.icon('chevron-right', 's')}السابق</a>
+        <span class="sub num">صفحة ${page} من ${pages}</span>
+        <a class="btn" href="${link({ page: Math.min(pages, page + 1) })}" ${page >= pages ? 'aria-disabled="true" style="pointer-events:none;opacity:.45"' : ''}>التالي${R.icon('chevron-left', 's')}</a></div>` : ''}`;
     $('#impB') && ($('#impB').onclick = e => importGuide(e.currentTarget));
     $('#gf').onsubmit = async e => {
       e.preventDefault(); const raw = e.target.q.value.trim();
       if (isCode(raw)) { const f = await R.scanToProduct(raw).catch(R.err); if (f?.product_id) { R.toast('هذا الباركود مرتبط بصنف عندك'); R.go('products/' + f.product_id); } return; }
-      location.hash = '#/guide?' + new URLSearchParams({ q: raw });
+      const fd = new FormData(e.target); location.hash = '#/guide?' + new URLSearchParams([...fd].filter(x => x[1]));
     };
     v.onclick = async e => {
+      const vw = e.target.closest('[data-view]');
+      if (vw) { const r = rows.find(x => x.id === vw.dataset.view); const L = [['الاسم العلمي', r.generic_name], ['التركيز', r.strength], ['الشكل', r.dosage_form], ['الاسم التجاري', r.trade_name], ['الشركة', r.company], ['البلد', r.country], ['القسم', r.section], ['المجموعة', r.grp], ['التعبئة', r.pack], ['سعر كيماديا', r.kimadia_price ? R.n(r.kimadia_price) + ' ' + (r.currency || '') : ''], ['الرمز الوطني', r.national_code], ['رقم القائمة الأساسية', r.nml_number], ['المصدر', r.source], ['ملاحظات', r.notes], ['النص الأصلي', r.source_text]].filter(x => x[1]);
+        const sh = R.modal(`<div class="tot"><h2 class="ltr">${esc(r.generic_name)} ${esc(r.strength)}</h2><button class="iconbtn" data-close-btn aria-label="إغلاق">${R.icon('x', 's')}</button></div><dl class="kv">${L.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join('')}</dl>
+          <div class="actions">${M ? `<button class="btn" id="vEd">${R.icon('pencil', 's')}تعديل</button>` : ''}${R.can('manage_products') ? `<button class="btn p" id="vAdd">${R.icon('plus', 's')}إضافة للأصناف</button>` : ''}</div>`);
+        sh.querySelector('#vEd') && (sh.querySelector('#vEd').onclick = () => { R.modal(''); editRef(r); });
+        sh.querySelector('#vAdd') && (sh.querySelector('#vAdd').onclick = () => { R.modal(''); R.newProduct({ ...r, trade_name: r.trade_name || r.generic_name }); });
+        return; }
+      const dl = e.target.closest('[data-delref]');
+      if (dl) { const r = rows.find(x => x.id === dl.dataset.delref);
+        if (await R.confirm(`حذف «${r.generic_name} ${r.strength || ''}» من الدليل؟ الأصناف المضافة منه تبقى كما هي.`, 'حذف', true))
+          R.busy(null, async () => { await R.q(sb.from('drug_reference').delete().eq('id', r.id)); delete R.cache.guideFacets; R.toast('حُذفت المادة من الدليل'); R.render(); });
+        return; }
       const ed = e.target.closest('[data-edit]');
       if (ed) return editRef(rows.find(x => x.id === ed.dataset.edit));
       const ad = e.target.closest('[data-add]'); if (!ad) return;
@@ -282,7 +315,7 @@
     $('#addRef') && ($('#addRef').onclick = async () => {
       const a = await R.ask('مادة جديدة في الدليل', `<label>الاسم العلمي<input name="generic_name" required dir="ltr"></label><label>التركيز<input name="strength" dir="ltr"></label><label>الشكل<input name="dosage_form"></label>
         <label>الاسم التجاري<input name="trade_name" dir="ltr"></label><label>الشركة<input name="company"></label><label>القسم<input name="section"></label>`);
-      if (a) R.busy(null, async () => { await R.q(sb.from('drug_reference').insert({ ...a, source: 'manual' })); R.toast('أُضيفت'); location.hash = '#/guide?q=' + encodeURIComponent(a.generic_name); });
+      if (a) R.busy(null, async () => { await R.q(sb.from('drug_reference').insert({ ...a, source: 'manual' })); delete R.cache.guideFacets; R.toast('أُضيفت'); location.hash = '#/guide?q=' + encodeURIComponent(a.generic_name); });
     });
   };
 })();
