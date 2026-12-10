@@ -64,7 +64,7 @@
           <div class="form"><label>وحدة 1<input name="u1" value="${esc(x.base_unit || 'حبة')}" readonly></label><label>سعرها<input name="p1" type="number" min="0" step="any" value="0"></label>
           <label>وحدة 2 (اختياري)<input name="u2" placeholder="شريط"></label><label>كم وحدة صغرى فيها<input name="f2" type="number" min="2"></label><label>سعرها<input name="p2" type="number" min="0" step="any"></label>
           <label>وحدة 3 (اختياري)<input name="u3" placeholder="علبة" value="${fromRef ? 'علبة' : ''}"></label><label>كم وحدة صغرى فيها<input name="f3" type="number" min="2"></label><label>سعرها<input name="p3" type="number" min="0" step="any" value="${fromRef?.kimadia_price || ''}"></label></div>
-          <label>باركود العلبة (اختياري)<input name="barcode" dir="ltr" id="nbc" value="${esc(fromRef?._barcode || '')}"></label><button class="btn" type="button" data-cam="#nbc" data-fill-only>${R.icon('camera','s')}مسح</button></fieldset>` : ''}
+          <label>باركود العلبة (اختياري)<input name="barcode" dir="ltr" id="nbc" value="${esc(R.showCode(fromRef?._barcode || ''))}"></label><button class="btn" type="button" data-cam="#nbc" data-fill-only>${R.icon('camera','s')}مسح</button></fieldset>` : ''}
         <div class="actions full"><button class="btn p">حفظ</button></div></form>
       <datalist id="forms">${FORMS.map(f => `<option>${f}</option>`).join('')}</datalist><datalist id="bunits"><option>حبة</option><option>كبسولة</option><option>قنينة</option><option>أمبول</option><option>أنبوب</option><option>قطعة</option><option>كيس</option><option>علبة</option></datalist>`;
     const bu = $('#prf').base_unit; if ($('#prf').u1) bu.oninput = () => { $('#prf').u1.value = bu.value; };
