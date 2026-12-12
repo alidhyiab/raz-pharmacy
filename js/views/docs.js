@@ -306,6 +306,7 @@
       const url = c.toDataURL('image/jpeg', 0.85); res({ data: url.split(',')[1], media_type: 'image/jpeg', url });
     }; img.onerror = () => rej(new Error('تعذّر فتح الصورة')); img.src = URL.createObjectURL(file);
   });
+  R.shrinkImage = shrink;
   const words = s => String(s || '').replace(/[^\p{L}\p{N}\s.]/gu, ' ').split(/\s+/).filter(w => w.length > 2);
   const matchProduct = async it => {
     const w = words(it.name)[0] || words(it.generic_name)[0]; if (!w) return { prods: [], refs: [] };

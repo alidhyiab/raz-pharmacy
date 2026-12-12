@@ -134,18 +134,27 @@
 
   /* ---------- camera ---------- */
   let stream = null, stopFlag = false;
-  R.stopCamera = () => { stopFlag = true; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
+  R.stopCamera = () => { stopFlag = true; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } const l = $('#camLayer'); if (l) l.remove(); };
   R.scanCamera = async onCode => {
     if (!navigator.mediaDevices?.getUserMedia) return R.toast('هذا المتصفح لا يدعم الكاميرا', 'warn');
-    R.modal(`<div class="tot"><h2>وجّه الكاميرا إلى الباركود</h2><button class="btn" type="button" data-close-btn>إغلاق</button></div>
-      <video id="camv" playsinline muted style="width:100%;border-radius:10px;background:#000"></video>
-      <p class="note">يقرأ الباركود العادي والرمز المربع ثنائي الأبعاد.</p>`);
+    // the camera opens in its own layer, above any open window, so that window (and what is typed in it) stays
+    R.stopCamera();
+    const layer = document.createElement('div'); layer.id = 'camLayer'; layer.className = 'modal'; layer.style.zIndex = 60;
+    layer.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" style="max-width:560px"><div class="tot"><h2>وجّه الكاميرا إلى الباركود</h2><button class="iconbtn" type="button" id="camX" aria-label="إغلاق">${R.icon('x', 's')}</button></div>
+      <div style="position:relative"><video id="camv" playsinline muted style="width:100%;border-radius:12px;background:#000;display:block"></video>
+      <div style="position:absolute;inset:18% 10%;border:3px solid var(--acc);border-radius:14px;box-shadow:0 0 0 999px rgb(0 0 0/.25);pointer-events:none"></div></div>
+      <div class="actions"><span class="note" style="flex:1">يقرأ الباركود العادي والرمز المربع. قرّب العلبة حتى يملأ الباركود الإطار.</span><button class="btn" type="button" id="camFlip">${R.icon('refresh-cw', 's')}تبديل الكاميرا</button></div></div>`;
+    document.body.appendChild(layer);
+    layer.querySelector('#camX').onclick = () => R.stopCamera();
+    layer.onclick = e => { if (e.target === layer) R.stopCamera(); };
+    R._camFacing = R._camFacing || 'environment';
+    layer.querySelector('#camFlip').onclick = () => { R._camFacing = R._camFacing === 'environment' ? 'user' : 'environment'; R.scanCamera(onCode); };
     stopFlag = false;
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
-    catch (e) { R.modal(''); return R.toast('لم يُسمح باستعمال الكاميرا', 'warn'); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: R._camFacing, width: { ideal: 1280 } } }); }
+    catch (e) { R.stopCamera(); return R.toast('لم يُسمح باستعمال الكاميرا. اسمح بها من إعدادات المتصفح.', 'warn'); }
     const v = $('#camv'); if (!v) return R.stopCamera();
     v.srcObject = stream; await v.play().catch(() => {});
-    const done = code => { R.stopCamera(); R.modal(''); if (navigator.vibrate) navigator.vibrate(80); onCode(code); };
+    const done = code => { R.stopCamera(); if (navigator.vibrate) navigator.vibrate(80); R.toast('قُرئ الباركود: ' + code.replace(/\x1d/g, ' ').slice(0, 40)); onCode(code); };
     if ('BarcodeDetector' in window) {
       const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'data_matrix', 'qr_code'];
       let fm = want; try { fm = (await BarcodeDetector.getSupportedFormats()).filter(x => want.includes(x)); } catch (e) { /* */ }
@@ -391,6 +400,7 @@
 
   /* keyboard */
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#camLayer')) { R.stopCamera(); return; }
     if (e.key === 'Escape' && $('#modal').innerHTML) { R.modal(''); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'ن' || e.code === 'KeyK') && R.me) { e.preventDefault(); R.cmdk(); return; }
     if (e.altKey && (e.key === 'n' || e.key === 'ى' || e.code === 'KeyN')) { e.preventDefault(); R.go('pos'); }

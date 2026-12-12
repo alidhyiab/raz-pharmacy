@@ -48,21 +48,42 @@ const schema = {
   required: ["items"],
 };
 
+const boxSchema = {
+  type: "object",
+  properties: {
+    trade_name: { type: "string", description: "Brand / trade name exactly as printed in Latin letters, without the strength" },
+    generic_name: { type: "string", description: "Active ingredient(s) as printed (INN), empty if not printed" },
+    strength: { type: "string", description: "Strength as printed, e.g. 16mg, 500mg, 250mg/5ml" },
+    form: { type: "string", description: "Dosage form in Arabic: أقراص، كبسول، شراب، معلق، حقن، قطرة، مرهم، كريم، جل، تحاميل، بخاخ، مسحوق أو أكياس، محلول، لصقة، أخرى" },
+    manufacturer: { type: "string", description: "Manufacturer / marketing company as printed" },
+    country: { type: "string", description: "Country of manufacture if printed (Made in …), in Arabic, else empty" },
+    pack_text: { type: "string", description: "Pack size as printed, e.g. 28 film-coated tablets, 2x10 capsules, 100 ml" },
+    units_per_pack: { type: "number", description: "Number of smallest sellable units in the pack (tablets/capsules/ampoules), 0 for liquids or if unknown" },
+    units_per_strip: { type: "number", description: "Tablets or capsules per blister strip if it can be told (e.g. 2x10 → 10), else 0" },
+    batch_no: { type: "string", description: "Batch / Lot number if visible, else empty" },
+    expiry: { type: "string", description: "Expiry as YYYY-MM-DD (last day of month if only month/year), else empty" },
+    rx: { type: "boolean", description: "true if the pack says prescription only / Rx / POM" },
+    unsure: { type: "boolean", description: "true if the photo is unclear and a person must check" },
+  },
+  required: ["trade_name"],
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const key = Deno.env.get("ANTHROPIC_API_KEY");
-    if (!key) return json({ error: "قراءة الفواتير غير مفعّلة بعد: أضف مفتاح Anthropic في إعدادات Supabase (Edge Functions → Secrets) باسم ANTHROPIC_API_KEY" }, 503);
+    if (!key) return json({ error: "القراءة بالذكاء الاصطناعي غير مفعّلة بعد: أضف مفتاح Anthropic في إعدادات Supabase (Edge Functions → Secrets) باسم ANTHROPIC_API_KEY" }, 503);
 
     // who is calling, and may they record purchases?
     const auth = req.headers.get("Authorization") ?? "";
     const user = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: auth } }, auth: { persistSession: false },
     });
-    const { data: ok, error: capErr } = await user.rpc("has_cap", { c: "purchase" });
-    if (capErr || !ok) return json({ error: "ليست لديك صلاحية المشتريات" }, 403);
-
     const body = await req.json();
+    const box = body.kind === "box";
+    const { data: ok, error: capErr } = await user.rpc("has_cap", { c: box ? "manage_products" : "purchase" });
+    if (capErr || !ok) return json({ error: box ? "ليست لديك صلاحية إدارة الأصناف" : "ليست لديك صلاحية المشتريات" }, 403);
+
     const data = String(body.data ?? "");
     const media = String(body.media_type ?? "");
     if (!TYPES.includes(media)) return json({ error: "الملف يجب أن يكون صورة (JPG أو PNG أو WEBP) أو PDF" }, 400);
@@ -76,13 +97,14 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 8000,
-        tools: [{ name: "save_invoice", description: "Save the purchase invoice read from the document", input_schema: schema }],
-        tool_choice: { type: "tool", name: "save_invoice" },
+        tools: [box ? { name: "save_box", description: "Save what is printed on the medicine pack", input_schema: boxSchema }
+          : { name: "save_invoice", description: "Save the purchase invoice read from the document", input_schema: schema }],
+        tool_choice: { type: "tool", name: box ? "save_box" : "save_invoice" },
         messages: [{
           role: "user",
           content: [part, {
             type: "text",
-            text: "This is a purchase invoice from a drug supplier (مذخر أدوية) to a pharmacy in Iraq. Read every product line exactly as printed and call save_invoice. " +
+            text: box ? "This is a photo of a medicine pack sold in a pharmacy in Iraq. Read only what is printed on the pack and call save_box. Do not guess values that are not visible; leave them empty or 0, and set unsure=true if the photo is unclear." : "This is a purchase invoice from a drug supplier (مذخر أدوية) to a pharmacy in Iraq. Read every product line exactly as printed and call save_invoice. " +
               "Prices are usually in Iraqi dinars. Keep product names in the original Latin spelling. Do not invent values: leave a field empty or 0 when it is not printed, and set unsure=true on any line you could not read clearly. " +
               "Bonus (بونص/هدية/مجاني) goes in bonus, not qty.",
           }],
@@ -90,10 +112,10 @@ Deno.serve(async (req) => {
       }),
     });
     const out = await r.json();
-    if (!r.ok) return json({ error: "تعذّرت قراءة الفاتورة: " + (out?.error?.message ?? r.status) }, 502);
+    if (!r.ok) return json({ error: "تعذّرت القراءة: " + (out?.error?.message ?? r.status) }, 502);
     const tool = (out.content ?? []).find((c: { type: string }) => c.type === "tool_use");
-    if (!tool) return json({ error: "لم يتمكن النموذج من قراءة الفاتورة. جرّب صورة أوضح." }, 422);
-    return json({ invoice: tool.input, usage: out.usage });
+    if (!tool) return json({ error: "لم يتمكن النموذج من القراءة. جرّب صورة أوضح." }, 422);
+    return json(box ? { box: tool.input, usage: out.usage } : { invoice: tool.input, usage: out.usage });
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e) }, 500);
   }
