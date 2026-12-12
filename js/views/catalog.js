@@ -74,7 +74,7 @@
         category: f.category.value, manufacturer: f.manufacturer.value.trim(), base_unit: f.base_unit.value.trim(), min_stock: +f.min_stock.value || 0, reorder_qty: +f.reorder_qty.value || 0,
         location_id: f.location_id.value || null, rx: f.rx.checked, notes: f.notes.value };
       R.busy(e.submitter, async () => {
-        if (p) { row.is_active = f.is_active.checked; await R.q(sb.from('products').update(row).eq('id', p.id)); R.toast('حُفظ الصنف'); return R.go('products/' + p.id); }
+        if (p) { row.is_active = f.is_active.checked; await R.q(sb.from('products').update(row).eq('id', p.id)); if (row.base_unit !== p.base_unit) await R.q(sb.from('product_units').update({ name: row.base_unit }).eq('product_id', p.id).eq('factor', 1)); R.toast('حُفظ الصنف'); return R.go('products/' + p.id); }
         if (fromRef?.id) row.reference_id = fromRef.id;
         const [np] = await R.q(sb.from('products').insert(row).select());
         const units = [{ product_id: np.id, name: row.base_unit, factor: 1, price: +f.p1.value || 0, is_default: !f.u2.value && !f.u3.value }];
@@ -114,7 +114,8 @@
         <div class="card kpi"><span>يحتاج وصفة</span><b style="font-size:18px">${p.rx ? 'نعم' : 'لا'}</b></div></div>
       <div class="row"><div class="card" style="flex:1;min-width:300px"><div class="tot"><h2>وحدات البيع والأسعار</h2>${M ? '<button class="btn" id="addU">+ وحدة</button>' : ''}</div>
         <div class="tbl"><table><tr><th>الوحدة</th><th class="n">المعامل</th><th class="n">السعر</th><th></th></tr>${units.map(u => `<tr><td>${esc(u.name)}${u.is_default ? ' <span class="tag t-ok">افتراضية</span>' : ''}</td><td class="n">${u.factor}</td><td class="n">${R.money(u.price)}</td>
-          <td>${M ? `<button class="btn" data-eu="${u.id}">تعديل</button>` : ''}</td></tr>`).join('')}</table></div></div>
+          <td><div class="actions" style="flex-wrap:nowrap;justify-content:flex-end">${M ? `<button class="iconbtn" data-eu="${u.id}" title="تعديل الوحدة" aria-label="تعديل الوحدة">${R.icon('pencil', 's')}</button>${u.factor !== 1 ? `<button class="iconbtn" data-du="${u.id}" title="حذف الوحدة" aria-label="حذف الوحدة" style="color:var(--crit)">${R.icon('trash-2', 's')}</button>` : ''}` : ''}</div></td></tr>`).join('')}</table></div>
+          <p class="note" style="margin:0">الوحدة ذات المعامل 1 هي الوحدة الصغرى (${esc(p.base_unit)})، وكل الأرصدة تُحسب بها. المعامل لكل وحدة أخرى = كم ${esc(p.base_unit)} فيها.</p></div>
         <div class="card" style="flex:1;min-width:280px"><div class="tot"><h2>الباركودات</h2>${M ? '<button class="btn" id="addB">+ باركود</button>' : ''}</div>
           ${codes.map(c => `<div class="li"><span class="ltr">${esc(R.showCode(c.barcode))}</span><span class="small">${esc(units.find(u => u.id === c.unit_id)?.name || '')} ${M ? `<button class="btn d" data-db="${esc(c.barcode)}" style="min-height:28px;padding:0 8px">حذف</button>` : ''}</span></div>`).join('') || '<div class="small">لا باركود. اربط باركود العلبة لتسريع البيع.</div>'}</div></div>
       <h2>الوجبات (الدفعات) في المخازن</h2>
@@ -126,14 +127,20 @@
         ${mv.map(m => `<tr><td>${R.dt(m.at)}</td><td>${KIND[m.kind] || m.kind}</td><td class="ltr">${esc(m.batches?.batch_no)}</td><td>${esc(wn(m.warehouse_id))}</td><td class="n ${m.qty < 0 ? 'neg' : 'pos-ok'}">${m.qty > 0 ? '+' : ''}${m.qty}</td><td class="small">${esc(m.note)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">لا حركات</td></tr>'}</table></div></details>`;
 
     const unitDlg = async u => {
-      const a = await R.ask(u ? 'تعديل وحدة' : 'وحدة جديدة', `<label>الاسم<input name="name" required value="${esc(u?.name)}"></label>
-        <label>كم ${esc(p.base_unit)} فيها<input name="factor" type="number" min="1" required value="${u?.factor || ''}" ${u?.factor === 1 ? 'readonly' : ''}></label>
-        <label>سعر البيع<input name="price" type="number" min="0" step="any" required value="${u?.price ?? ''}"></label><label class="chk"><input type="checkbox" name="is_default" ${u?.is_default ? 'checked' : ''}> الوحدة الافتراضية عند البيع</label>`);
+      const base = u?.factor === 1;
+      const a = await R.ask(u ? (base ? 'تعديل الوحدة الصغرى' : 'تعديل وحدة') : 'وحدة جديدة', `<label>الاسم<input name="name" required value="${esc(u?.name)}" placeholder="شريط، علبة، باكيت…"></label>
+        ${base ? `<div class="note full" style="margin:0">هذه الوحدة الصغرى للصنف: معاملها ثابت 1، وتغيير اسمها يغيّر الوحدة الصغرى للصنف كله.</div>`
+          : `<label>كم ${esc(p.base_unit)} في هذه الوحدة<input name="factor" type="number" min="2" step="1" required value="${u?.factor || ''}"></label>`}
+        <label>سعر البيع (د.ع)<input name="price" type="number" min="0" step="any" required value="${u?.price ?? ''}"></label><label class="chk"><input type="checkbox" name="is_default" ${u?.is_default ? 'checked' : ''}> الوحدة الافتراضية عند البيع</label>
+        ${u && !base && total > 0 ? `<div class="msg warn full">${R.icon('triangle-alert')}<span>للصنف رصيد. تغيير المعامل يغيّر عدد الشرائط/العلب التي يُحسب بها هذا الرصيد.</span></div>` : ''}`);
       if (!a) return;
       R.busy(null, async () => {
-        const row = { name: a.name.trim(), factor: +a.factor, price: +a.price, is_default: a.is_default };
+        const row = { name: a.name.trim(), price: +a.price, is_default: a.is_default };
+        if (!base) row.factor = Math.round(+a.factor);
+        if (!base && units.some(x => x.id !== u?.id && x.factor === row.factor)) throw new Error('توجد وحدة أخرى بنفس العدد');
         if (row.is_default) await R.q(sb.from('product_units').update({ is_default: false }).eq('product_id', id));
         if (u) await R.q(sb.from('product_units').update(row).eq('id', u.id)); else await R.q(sb.from('product_units').insert({ ...row, product_id: id }));
+        if (base && row.name !== p.base_unit) await R.q(sb.from('products').update({ base_unit: row.name }).eq('id', id));
         R.toast('حُفظت الوحدة'); R.render();
       });
     };
@@ -149,7 +156,15 @@
     });
     v.onclick = async e => {
       const t = e.target;
-      if (t.dataset.eu) unitDlg(units.find(u => u.id === t.dataset.eu));
+      const eu = e.target.closest('[data-eu]'); if (eu) return unitDlg(units.find(u => u.id === eu.dataset.eu));
+      const du = e.target.closest('[data-du]');
+      if (du) { const u = units.find(x => x.id === du.dataset.du);
+        if (await R.confirm(`حذف الوحدة «${u.name}»؟`, 'حذف', true)) R.busy(null, async () => {
+          const { error } = await sb.from('product_units').delete().eq('id', u.id);
+          if (error) throw new Error(/foreign key|violates/i.test(error.message) ? 'لا يمكن حذف هذه الوحدة لأنها مستعملة في فواتير أو باركودات. عدّل اسمها وعددها بدلاً من حذفها.' : error.message);
+          if (u.is_default) { const rest = units.filter(x => x.id !== u.id).sort((a, z) => z.factor - a.factor)[0]; if (rest) await sb.from('product_units').update({ is_default: true }).eq('id', rest.id); }
+          R.toast('حُذفت الوحدة'); R.render(); });
+        return; }
       if (t.dataset.db && await R.confirm('حذف هذا الباركود؟', 'حذف', true)) R.busy(null, async () => { await R.q(sb.from('product_barcodes').delete().eq('barcode', t.dataset.db)); R.render(); });
       if (t.dataset.bs) R.busy(t, async () => { await R.rpc('set_batch_status', { b: t.dataset.bs, st: t.dataset.st }); R.toast('تغيّرت حالة الوجبة'); R.render(); });
     };
